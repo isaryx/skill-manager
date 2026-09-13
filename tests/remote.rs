@@ -795,3 +795,64 @@ fn pack_rename_updates_library_ids_and_profiles() {
         .success()
         .stdout(predicate::str::contains("renamed-fixture/deploy"));
 }
+
+#[cfg(unix)]
+#[test]
+fn pack_pull_records_refresh_error_when_checkout_contains_escaping_symlink() {
+    if !git_available() {
+        return;
+    }
+
+    let home = TempDir::new().unwrap();
+    let store = TempDir::new().unwrap();
+    let fixture = create_fixture_repo();
+    init_store(home.path(), store.path());
+
+    with_env(home.path(), store.path())
+        .args([
+            "pack", "add",
+            fixture.path().to_str().unwrap(),
+            "--pack",
+            "fixture",
+        ])
+        .assert()
+        .success();
+
+    let checkout = remote_checkout_dir(store.path(), "fixture");
+    let outside = store.path().join("outside-escape");
+    let escaped = outside.join("deploy");
+    fs::create_dir_all(&escaped).unwrap();
+    fs::write(escaped.join("SKILL.md"), "# escaped\n").unwrap();
+    fs::remove_file(checkout.join("skills/deploy/SKILL.md")).unwrap();
+    fs::remove_dir(checkout.join("skills/deploy")).unwrap();
+    std::os::unix::fs::symlink(&escaped, checkout.join("skills/deploy")).unwrap();
+    git(
+        checkout.as_path(),
+        &["config", "user.email", "test@example.com"],
+    );
+    git(checkout.as_path(), &["config", "user.name", "test"]);
+    git(checkout.as_path(), &["add", "."]);
+    git(
+        checkout.as_path(),
+        &["commit", "-m", "add escaping symlink", "--quiet"],
+    );
+
+    let index_before = fs::read(store.path().join(".skm/index.db")).unwrap();
+
+    with_env(home.path(), store.path())
+        .args(["pack", "pull", "fixture"])
+        .assert()
+        .success();
+
+    let registry = fs::read_to_string(store.path().join(".skm/packs/fixture.toml")).unwrap();
+    assert!(
+        registry.contains("last_pull_error"),
+        "expected refresh failure to be recorded in pack registry:\n{registry}"
+    );
+
+    let index_after = fs::read(store.path().join(".skm/index.db")).unwrap();
+    assert_eq!(
+        index_before, index_after,
+        "index should not rebuild when refresh fails after pull"
+    );
+}

@@ -437,6 +437,19 @@ pub fn check_links(
             return Ok(issues);
         }
         Err(ResolveError::NotFound(_)) | Err(ResolveError::EmptyProfile) => return Ok(issues),
+        Err(ResolveError::EscapesStore(id)) => {
+            issues.push(
+                Issue::error(
+                    "skill.symlink_in_tree",
+                    format!(
+                        "active profile `{active_label}` references skill `{id}` whose path escapes the store"
+                    ),
+                )
+                .with_profile(&active_label)
+                .with_skill(id),
+            );
+            return Ok(issues);
+        }
     };
 
     for placement in &placements {

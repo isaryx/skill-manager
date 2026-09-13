@@ -34,8 +34,7 @@ pub fn run_validate(path: &std::path::Path, json: bool) -> Result<i32, SkmError>
     let report = skill_spec::validate_skill_spec(path);
 
     if json {
-        super::output::write_json(&report)
-            .map_err(|e| SkmError::Usage(format!("failed to encode JSON: {e}")))?;
+        super::output::write_json(&report)?;
     } else if report.valid {
         println!("✓ {} is valid", report.path);
     } else {

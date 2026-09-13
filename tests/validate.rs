@@ -72,7 +72,7 @@ fn skill_validate_json_output_for_ci() {
 
     let json: Value = serde_json::from_slice(&output).unwrap();
     assert_eq!(json["valid"], false);
-    assert!(json["issues"].as_array().unwrap().len() >= 1);
+    assert!(!json["issues"].as_array().unwrap().is_empty());
 }
 
 #[test]

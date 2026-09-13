@@ -10,7 +10,7 @@ pub fn run_doctor(store: &StorePaths, force_user: bool, json: bool) -> Result<i3
     let report = run_checks(store, force_user)?;
 
     if json {
-        write_json(&report).map_err(|e| SkmError::Usage(format!("failed to encode JSON: {e}")))?;
+        write_json(&report)?;
     } else {
         print_human(&report);
     }

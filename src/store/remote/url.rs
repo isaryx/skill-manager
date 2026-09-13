@@ -71,8 +71,7 @@ pub fn checkout_relative_from_url(url: &str) -> Result<String, SkmError> {
         .trim_start_matches("http://")
         .trim_start_matches("git@")
         .trim_start_matches("ssh://")
-        .replace('/', "-")
-        .replace(':', "-");
+        .replace(['/', ':'], "-");
     if slug.is_empty() {
         return Err(SkmError::Usage(
             "cannot derive checkout path from URL; pass a GitHub owner/repo ref".into(),

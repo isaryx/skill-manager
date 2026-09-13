@@ -53,12 +53,19 @@ pub fn pull_remotes(store: &StorePaths, options: PullOptions) -> Result<(), SkmE
         }
 
         match update_checkout(&checkout, reg.pin.as_deref()) {
-            Ok(commit) => {
-                if let Err(err) = refresh_repo_after_pull(store, &reg.name, &commit) {
-                    progress::warn(format!("refresh failed for `{}`: {}", reg.name, err.leaf()));
+            Ok(commit) => match refresh_repo_after_pull(store, &reg.name, &commit) {
+                Ok(()) => any_pulled = true,
+                Err(err) => {
+                    progress::warn(format!(
+                        "refresh failed for `{}`: {}",
+                        reg.name,
+                        err.leaf()
+                    ));
+                    let mut failed = reg;
+                    failed.last_pull_error = Some(err.leaf().to_string());
+                    write_repo(store, &failed)?;
                 }
-                any_pulled = true;
-            }
+            },
             Err(err) => {
                 progress::warn(format!("pull failed for `{}`: {}", reg.name, err.leaf()));
                 let mut failed = reg;

@@ -7,7 +7,7 @@ use crate::error::SkmError;
 use crate::store::skills::read_disabled_ids;
 use crate::store::{list_pool_ids, StorePaths};
 use crate::tui::{MultiSelect, MultiSelectItem};
-use crate::util::{validate_profile_name, validate_store_skill_id};
+use crate::util::{atomic_write, validate_profile_name, validate_store_skill_id};
 
 pub fn create_profile(
     store: &StorePaths,
@@ -195,7 +195,7 @@ pub fn write_profile(
     validate_profile_name(name)?;
     fs::create_dir_all(store.profiles_dir())?;
     let content = toml::to_string_pretty(profile)?;
-    fs::write(store.profile_file(name), content)?;
+    atomic_write(&store.profile_file(name), content)?;
     Ok(())
 }
 

@@ -248,7 +248,7 @@ pub fn write_setup(path: &Path, setup: &SetupFile) -> Result<(), SkmError> {
     // Not `to_string_pretty`: it breaks arrays across lines, turning the one-line agent list
     // into five, and this file is meant to be read and hand-edited.
     let content = toml::to_string(setup)?;
-    std::fs::write(path, content)?;
+    crate::util::atomic_write(path, content)?;
     Ok(())
 }
 

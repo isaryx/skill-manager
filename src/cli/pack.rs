@@ -3,6 +3,7 @@ use std::path::Path;
 
 use dialoguer::console::Term;
 
+use crate::cli::output::write_json_pretty;
 use crate::config::PackRegistration;
 use crate::error::SkmError;
 use crate::progress;
@@ -145,11 +146,7 @@ pub fn run_pack_ls(store: &StorePaths, json: bool) -> Result<(), SkmError> {
             });
         }
         let body = serde_json::json!({ "packs": payload });
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&body)
-                .map_err(|e| SkmError::Usage(format!("failed to encode JSON: {e}")))?
-        );
+        write_json_pretty(&body)?;
         return Ok(());
     }
 

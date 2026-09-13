@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use crate::config::ProfileFile;
 use crate::error::SkmError;
 use crate::store::StorePaths;
+use crate::util::is_path_inside;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillPlacement {
@@ -22,6 +23,8 @@ pub enum ResolveError {
     Conflict(String),
     #[error("profile is empty")]
     EmptyProfile,
+    #[error("skill path escapes the store: {0}")]
+    EscapesStore(String),
 }
 
 impl From<ResolveError> for SkmError {
@@ -30,6 +33,7 @@ impl From<ResolveError> for SkmError {
             ResolveError::NotFound(id) => SkmError::ResolveNotFound(id),
             ResolveError::Conflict(name) => SkmError::ResolveConflict(name),
             ResolveError::EmptyProfile => SkmError::EmptyProfile,
+            ResolveError::EscapesStore(id) => SkmError::SymlinkInSkillTree(id.into()),
         }
     }
 }
@@ -103,6 +107,7 @@ pub fn resolve(
     }
 
     let placement_names = assign_placement_names(&store_ids)?;
+    let store_root = store.canonical_root();
 
     let mut placements = Vec::new();
     for (store_id, name) in store_ids.into_iter().zip(placement_names) {
@@ -111,10 +116,15 @@ pub fn resolve(
             return Err(ResolveError::NotFound(store_id));
         }
 
+        let canonical = source.canonicalize().unwrap_or(source);
+        if !is_path_inside(&store_root, &canonical) {
+            return Err(ResolveError::EscapesStore(store_id));
+        }
+
         placements.push(SkillPlacement {
             store_id,
             name,
-            source: source.canonicalize().unwrap_or(source),
+            source: canonical,
         });
     }
 
@@ -287,5 +297,32 @@ mod tests {
         assert_eq!(placements.len(), 1);
         assert_eq!(placements[0].store_id, "engineering/tdd");
         assert_eq!(placements[0].name, "tdd");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_rejects_skill_symlink_outside_store() {
+        let base = TempDir::new().unwrap();
+        let store = StorePaths::new(base.path().join("store"));
+        init_store_layout(&store).unwrap();
+        let skill_dir = store.skill_dir("docx");
+        fs::create_dir_all(&skill_dir).unwrap();
+        fs::write(skill_dir.join("SKILL.md"), "# docx\n").unwrap();
+
+        let outside = base.path().join("outside");
+        let escaped = outside.join("docx");
+        fs::create_dir_all(&escaped).unwrap();
+        fs::write(escaped.join("SKILL.md"), "# docx\n").unwrap();
+        fs::remove_dir_all(&skill_dir).unwrap();
+        std::os::unix::fs::symlink(&escaped, &skill_dir).unwrap();
+
+        let profile = ProfileFile {
+            extends: Vec::new(),
+            skill: vec![ProfileSkillEntry {
+                id: "docx".to_string(),
+            }],
+        };
+        let err = resolve(&profile, &store, &HashSet::new()).unwrap_err();
+        assert!(matches!(err, ResolveError::EscapesStore(id) if id == "docx"));
     }
 }

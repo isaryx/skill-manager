@@ -336,7 +336,7 @@ mod tests {
         let skill = dir.path().join("demo");
         write_skill_md(&skill, "# no frontmatter\n");
 
-        assert!(check_skill_specs(&[skill.clone()], false).is_ok());
+        assert!(check_skill_specs(std::slice::from_ref(&skill), false).is_ok());
         assert!(matches!(
             check_skill_specs(&[skill], true),
             Err(SkmError::SkillSpecInvalid(_))

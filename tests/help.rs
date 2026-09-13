@@ -303,3 +303,37 @@ fn json_stdout_has_no_ansi_when_color_always() {
         .success()
         .stdout(predicate::str::is_match(r"^[^\x1b]*$").unwrap());
 }
+
+#[test]
+fn json_failure_emits_error_envelope_on_stderr() {
+    let home = TempDir::new().unwrap();
+    let store = TempDir::new().unwrap();
+    let bare = TempDir::new().unwrap();
+    init_project(home.path(), store.path());
+
+    with_env(home.path(), store.path())
+        .current_dir(bare.path())
+        .args(["--json", "sync"])
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("\"ok\":false"))
+        .stderr(predicate::str::contains("\"code\":\"config.not_found\""));
+}
+
+#[test]
+fn json_failure_emits_error_envelope_on_stderr() {
+    let home = TempDir::new().unwrap();
+    let store = TempDir::new().unwrap();
+    let bare = TempDir::new().unwrap();
+    init_project(home.path(), store.path());
+
+    with_env(home.path(), store.path())
+        .current_dir(bare.path())
+        .args(["--json", "sync"])
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("\"ok\":false"))
+        .stderr(predicate::str::contains("\"code\":\"config.not_found\""));
+}

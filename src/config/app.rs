@@ -74,7 +74,7 @@ pub fn write_app_config(store_path: &Path) -> Result<PathBuf, SkmError> {
     }
     let config = default_app_config(store_path);
     let content = toml::to_string_pretty(&config)?;
-    fs::write(&path, content)?;
+    crate::util::atomic_write(&path, content)?;
     Ok(path)
 }
 

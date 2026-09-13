@@ -53,8 +53,9 @@ pub fn rebuild_from_store(store: &StorePaths) -> Result<(), SkmError> {
     fs::create_dir_all(store.meta_dir())?;
     fs::create_dir_all(store.profiles_dir())?;
 
-    let conn = open_index(store)?;
-    conn.execute("DELETE FROM skills", [])?;
+    let mut conn = open_index(store)?;
+    let tx = conn.transaction()?;
+    tx.execute("DELETE FROM skills", [])?;
 
     let disabled = skills::read_disabled_ids(store)?;
     for id in discover_skill_ids(store)? {
@@ -88,7 +89,7 @@ pub fn rebuild_from_store(store: &StorePaths) -> Result<(), SkmError> {
         let description = skill_spec::read_description(&skill_path).unwrap_or_default();
         let enabled = !disabled.contains(&id);
 
-        conn.execute(
+        tx.execute(
             "INSERT INTO skills (id, name, source_type, source_path, kind, sha, hash, description, enabled) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 id,
@@ -104,6 +105,7 @@ pub fn rebuild_from_store(store: &StorePaths) -> Result<(), SkmError> {
         )?;
     }
 
+    tx.commit()?;
     Ok(())
 }
 
@@ -362,5 +364,31 @@ mod tests {
         assert_eq!(rows[0].id, "docs");
         assert!(!rows[0].enabled);
         assert_eq!(rows[0].description, "Internal documentation helper.");
+    }
+
+    #[test]
+    fn rebuild_preserves_existing_rows_when_skill_meta_is_invalid() {
+        let tmp = TempDir::new().unwrap();
+        let store = StorePaths::new(tmp.path().to_path_buf());
+        init_store_layout(&store).unwrap();
+
+        let dir = store.skill_dir("docs");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("SKILL.md"), "# docs\n").unwrap();
+        rebuild_from_store(&store).unwrap();
+
+        let conn = open_index(&store).unwrap();
+        let before = count_indexed_skills(&conn).unwrap();
+        assert_eq!(before, 1);
+
+        fs::write(store.meta_file("docs"), "not valid toml [[[").unwrap();
+        assert!(rebuild_from_store(&store).is_err());
+
+        let conn = open_index(&store).unwrap();
+        let after = count_indexed_skills(&conn).unwrap();
+        assert_eq!(
+            after, before,
+            "failed rebuild should roll back and preserve the previous index"
+        );
     }
 }

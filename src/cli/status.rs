@@ -61,7 +61,7 @@ pub fn run_status(store: &StorePaths, force_user: bool, json: bool) -> Result<()
                 .collect(),
             profiles: &selected.setup.profile.active,
         };
-        write_json(&payload).map_err(|e| SkmError::Usage(format!("failed to encode JSON: {e}")))?;
+        write_json(&payload)?;
         return Ok(());
     }
 

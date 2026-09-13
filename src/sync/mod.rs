@@ -14,7 +14,9 @@ use crate::setup::{select_command_setup, target_dirs_for_setup, SelectedSetup};
 use crate::store::extends::load_merged_flattened_profile;
 use crate::store::skills::read_disabled_ids;
 use crate::store::{ensure_store_subdirs, StorePaths};
-use crate::util::{is_skill_dir, skill_spec::check_skill_specs, validate_profile_name};
+use crate::util::{
+    is_path_inside, is_skill_dir, skill_spec::check_skill_specs, validate_profile_name,
+};
 
 pub(crate) use exclude::tracked_paths;
 pub(crate) use links::{
@@ -416,6 +418,10 @@ fn apply_placements(
             .source
             .canonicalize()
             .unwrap_or(placement.source.clone());
+        if !is_path_inside(store_root, &source) {
+            progress::skipped_conflict(&placement.name, dry_run);
+            continue;
+        }
 
         if link_path.exists() && is_store_owned_symlink(&link_path, store_root) {
             if let Some(current) = resolve_link_target(&link_path) {

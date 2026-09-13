@@ -48,10 +48,10 @@ pub fn update_checkout(checkout: &Path, pin: Option<&str>) -> Result<String, Skm
             run_git(&["fetch", "--quiet", "origin"], Some(checkout))?;
             run_git(&["checkout", "--quiet", pin], Some(checkout))?;
             if !looks_like_commit(pin) {
-                let _ = run_git(
+                run_git(
                     &["pull", "--ff-only", "--quiet", "origin", pin],
                     Some(checkout),
-                );
+                )?;
             }
         }
     }
@@ -190,6 +190,34 @@ fn git_output(args: &[&str], cwd: Option<&Path>) -> Result<String, SkmError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    use std::path::Path;
+    use std::process::Command;
+    use tempfile::TempDir;
+
+    fn git_available() -> bool {
+        Command::new("git")
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let status = Command::new("git")
+            .current_dir(dir)
+            .env("PRE_COMMIT_ALLOW_NO_CONFIG", "1")
+            .args(args)
+            .status()
+            .expect("git spawn");
+        assert!(status.success(), "git {args:?} failed in {}", dir.display());
+    }
+
+    fn default_branch(repo: &Path) -> String {
+        git_output(&["rev-parse", "--abbrev-ref", "HEAD"], Some(repo))
+            .unwrap()
+            .trim()
+            .to_string()
+    }
 
     #[test]
     fn commit_pin_detection() {
@@ -199,5 +227,60 @@ mod tests {
         ));
         assert!(!looks_like_commit("main"));
         assert!(!looks_like_commit("v1.0.0"));
+    }
+
+    #[test]
+    fn update_checkout_branch_pin_fails_when_fast_forward_blocked() {
+        if !git_available() {
+            return;
+        }
+
+        let origin = TempDir::new().unwrap();
+        fs::create_dir_all(origin.path().join("skills/a")).unwrap();
+        fs::write(origin.path().join("skills/a/SKILL.md"), "# a\n").unwrap();
+        git(origin.path(), &["init", "--quiet", "--template="]);
+        git(origin.path(), &["config", "user.email", "test@example.com"]);
+        git(origin.path(), &["config", "user.name", "test"]);
+        git(origin.path(), &["add", "."]);
+        git(origin.path(), &["commit", "-m", "init", "--quiet"]);
+        let branch = default_branch(origin.path());
+
+        let bare = TempDir::new().unwrap();
+        git(bare.path(), &["init", "--bare", "--quiet"]);
+        let bare_url = format!("file://{}", bare.path().display());
+        git(origin.path(), &["remote", "add", "origin", &bare_url]);
+        git(origin.path(), &["push", "-u", "origin", &branch, "--quiet"]);
+
+        let checkout_parent = TempDir::new().unwrap();
+        let checkout = checkout_parent.path().join("checkout");
+        clone_repo(&bare_url, &checkout, Some(&branch)).unwrap();
+
+        fs::write(
+            checkout.join("skills/a/SKILL.md"),
+            "# local diverge\n",
+        )
+        .unwrap();
+        git(&checkout, &["config", "user.email", "test@example.com"]);
+        git(&checkout, &["config", "user.name", "test"]);
+        git(&checkout, &["add", "."]);
+        git(&checkout, &["commit", "-m", "local diverge", "--quiet"]);
+
+        fs::write(
+            origin.path().join("skills/a/SKILL.md"),
+            "# upstream advance\n",
+        )
+        .unwrap();
+        git(origin.path(), &["add", "."]);
+        git(
+            origin.path(),
+            &["commit", "-m", "upstream advance", "--quiet"],
+        );
+        git(origin.path(), &["push", "origin", &branch, "--quiet"]);
+
+        let err = update_checkout(&checkout, Some(&branch)).unwrap_err();
+        assert!(
+            matches!(err, SkmError::GitCommandFailed { .. }),
+            "expected ff-only pull to fail after divergence, got {err:?}"
+        );
     }
 }

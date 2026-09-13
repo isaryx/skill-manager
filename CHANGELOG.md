@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1](https://github.com/isaryx/skill-manager/releases/tag/v0.7.1) - 2026-09-14
+
+### Changed
+
+- **`.skm.toml`**, profile files, and app config — written atomically so a crash mid-save is less likely to leave truncated config.
+
+### Fixed
+
+- **`skm pack pull`** with a branch or tag pin — fails when the checkout cannot fast-forward, instead of reporting success on a stale tree.
+- **`skm pack pull`** — when skill links or metadata cannot be refreshed after a successful git pull, records the failure in the pack registry and leaves the skill index unchanged.
+- **Remote pack registration** — rejects skill directories whose paths escape the git checkout via symlinks (could previously wire agents to paths outside the store).
+- **Profile sync** — skills whose store paths escape the library are skipped as conflicts instead of linking outside the store; **`skm doctor`** reports them as `skill.symlink_in_tree`.
+- **Skill index rebuild** — crash or I/O failure mid-rebuild no longer leaves an empty search index.
+- **`--json` output** — piping JSON to a tool that closes early (e.g. `head`) no longer prints a spurious I/O error on stderr.
+
 ## [0.7.0](https://github.com/isaryx/skill-manager/releases/tag/v0.7.0) - 2026-09-14
 
 ### Removed (breaking)

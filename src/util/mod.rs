@@ -121,6 +121,25 @@ pub fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), SkmError> {
     Ok(())
 }
 
+/// Write `content` atomically by creating a temp file in the same directory and renaming.
+pub fn atomic_write(path: &Path, content: impl AsRef<[u8]>) -> Result<(), SkmError> {
+    let content = content.as_ref();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let file_name = path
+        .file_name()
+        .ok_or_else(|| SkmError::Io(std::io::Error::other("path has no file name")))?;
+    let tmp = path.with_file_name(format!(
+        ".{}.{}.tmp",
+        file_name.to_string_lossy(),
+        std::process::id()
+    ));
+    fs::write(&tmp, content)?;
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
 /// Check whether `path` is a skill directory (has SKILL.md at root).
 pub fn is_skill_dir(path: &Path) -> bool {
     path.is_dir() && path.join("SKILL.md").is_file()
@@ -349,5 +368,22 @@ mod tests {
         let skills = discover_all_skill_dirs(&root).unwrap();
         assert_eq!(skills.len(), 2);
         assert!(is_skill_tree(&root));
+    }
+
+    #[test]
+    fn atomic_write_replaces_existing_file() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("profile.toml");
+        atomic_write(&path, "version = 1\n").unwrap();
+        atomic_write(&path, "version = 2\n").unwrap();
+        let body = fs::read_to_string(&path).unwrap();
+        assert_eq!(body, "version = 2\n");
+        assert!(
+            fs::read_dir(tmp.path())
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .all(|e| e.path() == path),
+            "temp file should not remain after rename"
+        );
     }
 }

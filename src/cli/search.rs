@@ -34,8 +34,7 @@ pub fn run_search(store: &StorePaths, terms: &[String], json: bool) -> Result<()
         .collect();
 
     if json {
-        return super::output::write_json(&results)
-            .map_err(|err| SkmError::Usage(format!("failed to encode JSON: {err}")));
+        return super::output::write_json(&results);
     }
 
     if results.is_empty() {

@@ -1,4 +1,8 @@
+use std::io::{self, Write};
+
 use serde::Serialize;
+
+use crate::error::SkmError;
 
 #[derive(Debug, Serialize)]
 pub struct StatusJson<'a> {
@@ -39,7 +43,28 @@ pub struct LsJson {
     pub profiles: Option<Vec<String>>,
 }
 
-pub fn write_json<T: Serialize>(value: &T) -> Result<(), serde_json::Error> {
-    println!("{}", serde_json::to_string(value)?);
-    Ok(())
+pub fn write_json<T: Serialize>(value: &T) -> Result<(), SkmError> {
+    write_json_with(value, false)
+}
+
+pub fn write_json_pretty<T: Serialize>(value: &T) -> Result<(), SkmError> {
+    write_json_with(value, true)
+}
+
+fn write_json_with<T: Serialize>(value: &T, pretty: bool) -> Result<(), SkmError> {
+    let line = if pretty {
+        serde_json::to_string_pretty(value)
+    } else {
+        serde_json::to_string(value)
+    }
+    .map_err(|e| SkmError::Usage(format!("failed to encode JSON: {e}")))?;
+    write_stdout_line(&line)
+}
+
+fn write_stdout_line(line: &str) -> Result<(), SkmError> {
+    match writeln!(io::stdout().lock(), "{line}") {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        Err(e) => Err(SkmError::Io(e)),
+    }
 }

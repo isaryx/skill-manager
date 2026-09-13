@@ -34,7 +34,7 @@ fn list_skills(store: &StorePaths, json: bool) -> Result<(), SkmError> {
             skills: Some(ids),
             profiles: None,
         };
-        write_json(&payload).map_err(|e| SkmError::Usage(format!("failed to encode JSON: {e}")))?;
+        write_json(&payload)?;
         return Ok(());
     }
 
@@ -53,7 +53,7 @@ fn list_profiles_lines(store: &StorePaths, json: bool) -> Result<(), SkmError> {
             skills: None,
             profiles: Some(profiles),
         };
-        write_json(&payload).map_err(|e| SkmError::Usage(format!("failed to encode JSON: {e}")))?;
+        write_json(&payload)?;
         return Ok(());
     }
 
@@ -77,7 +77,7 @@ fn list_all(store: &StorePaths, json: bool) -> Result<(), SkmError> {
             skills: Some(skills),
             profiles: Some(profiles),
         };
-        write_json(&payload).map_err(|e| SkmError::Usage(format!("failed to encode JSON: {e}")))?;
+        write_json(&payload)?;
         return Ok(());
     }
 

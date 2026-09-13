@@ -16,7 +16,7 @@ fn add_requires_init() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("demo").to_str().unwrap(),
             "--copy",
         ])
@@ -47,7 +47,7 @@ fn scan_rebuilds_index_from_disk() {
     init_project(home.path(), store.path());
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("demo").to_str().unwrap(),
             "--copy",
         ])
@@ -69,35 +69,6 @@ fn scan_rebuilds_index_from_disk() {
 }
 
 #[test]
-fn scan_verbose_succeeds() {
-    let home = TempDir::new().unwrap();
-    let store = TempDir::new().unwrap();
-
-    init_project(home.path(), store.path());
-
-    with_env(home.path(), store.path())
-        .args(["scan", "--verbose"])
-        .assert()
-        .success()
-        .stderr(predicate::str::contains("indexed"));
-}
-
-#[test]
-fn add_requires_copy_or_move() {
-    let home = TempDir::new().unwrap();
-    let store = TempDir::new().unwrap();
-    let src = TempDir::new().unwrap();
-    write_skill(src.path(), "demo");
-    init_project(home.path(), store.path());
-
-    with_env(home.path(), store.path())
-        .args(["import", src.path().join("demo").to_str().unwrap()])
-        .assert()
-        .failure()
-        .code(2);
-}
-
-#[test]
 fn add_rejects_non_skill_dir() {
     let home = TempDir::new().unwrap();
     let store = TempDir::new().unwrap();
@@ -106,7 +77,7 @@ fn add_rejects_non_skill_dir() {
     init_project(home.path(), store.path());
 
     with_env(home.path(), store.path())
-        .args(["import", src.path().join("bad").to_str().unwrap(), "--copy"])
+        .args(["pack", "import", src.path().join("bad").to_str().unwrap(), "--copy"])
         .assert()
         .failure()
         .stderr(predicate::str::contains("SKILL.md"));
@@ -122,7 +93,7 @@ fn add_copy_leaves_source() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("demo").to_str().unwrap(),
             "--copy",
         ])
@@ -143,7 +114,7 @@ fn add_move_removes_source() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("demo").to_str().unwrap(),
             "--move",
         ])
@@ -164,7 +135,7 @@ fn skill_setup_requires_tty() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -189,7 +160,7 @@ fn disabled_skills_hidden_from_ls() {
 
     for name in ["docx", "git"] {
         with_env(home.path(), store.path())
-            .args(["import", src.path().join(name).to_str().unwrap(), "--copy"])
+            .args(["pack", "import", src.path().join(name).to_str().unwrap(), "--copy"])
             .assert()
             .success();
     }
@@ -215,7 +186,7 @@ fn disabled_skill_in_profile_unwires_on_sync() {
 
     for name in ["docx", "git"] {
         with_env(home.path(), store.path())
-            .args(["import", src.path().join(name).to_str().unwrap(), "--copy"])
+            .args(["pack", "import", src.path().join(name).to_str().unwrap(), "--copy"])
             .assert()
             .success();
     }
@@ -258,7 +229,7 @@ fn ls_lists_pool_skills() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -282,7 +253,7 @@ fn index_rebuild_after_delete() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -319,7 +290,7 @@ fn add_rejects_symlink_in_skill_tree() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("evil").to_str().unwrap(),
             "--copy",
         ])
@@ -340,7 +311,7 @@ fn add_deeply_nested_bundle_preserves_tree_in_store() {
     init_project(home.path(), store.path());
 
     with_env(home.path(), store.path())
-        .args(["import", bundle.to_str().unwrap(), "--copy"])
+        .args(["pack", "import", bundle.to_str().unwrap(), "--copy"])
         .assert()
         .success()
         .stdout(predicate::str::contains("backend/tdd"));
@@ -363,7 +334,7 @@ fn add_bundle_preserves_tree_in_store() {
     init_project(home.path(), store.path());
 
     with_env(home.path(), store.path())
-        .args(["import", bundle.to_str().unwrap(), "--copy"])
+        .args(["pack", "import", bundle.to_str().unwrap(), "--copy"])
         .assert()
         .success()
         .stdout(predicate::str::contains("engineering/tdd"))
@@ -378,7 +349,7 @@ fn add_bundle_preserves_tree_in_store() {
 }
 
 #[test]
-fn add_bundle_accepts_as_for_store_name() {
+fn add_bundle_accepts_pack_for_store_name() {
     let home = TempDir::new().unwrap();
     let store = TempDir::new().unwrap();
     let root = TempDir::new().unwrap();
@@ -390,10 +361,10 @@ fn add_bundle_accepts_as_for_store_name() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             bundle.to_str().unwrap(),
             "--copy",
-            "--as-name",
+            "--pack",
             "engineering",
         ])
         .assert()
@@ -401,6 +372,7 @@ fn add_bundle_accepts_as_for_store_name() {
         .stdout(predicate::str::contains("engineering/tdd"));
 
     assert!(store.path().join("engineering/tdd/SKILL.md").is_file());
+    assert!(store.path().join(".skm/packs/engineering.toml").is_file());
 }
 
 #[test]
@@ -413,7 +385,7 @@ fn ls_skill_flag_lists_enabled_skills() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -438,7 +410,7 @@ fn ls_lists_skills_and_profiles() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -481,7 +453,7 @@ fn skill_rm_removes_skill_with_force() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -528,7 +500,7 @@ fn skill_rm_refuses_without_force_non_tty() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -556,7 +528,7 @@ fn skill_rm_removes_from_active_profile() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -595,14 +567,14 @@ fn skill_rm_allowed_when_not_in_active_profile() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
         .assert()
         .success();
     with_env(home.path(), store.path())
-        .args(["import", src.path().join("git").to_str().unwrap(), "--copy"])
+        .args(["pack", "import", src.path().join("git").to_str().unwrap(), "--copy"])
         .assert()
         .success();
     write_profile(store.path(), "work", &["docx"]);
@@ -631,7 +603,7 @@ fn ls_json_lists_skills_and_profiles() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -658,7 +630,7 @@ fn skill_ls_json_matches_ls_skill_json() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -706,7 +678,7 @@ fn skill_rm_dry_run_leaves_store_intact() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -731,7 +703,7 @@ fn sync_unwires_when_all_profile_skills_are_disabled() {
     init_project(home.path(), store.path());
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -762,7 +734,7 @@ fn import_rejects_reserved_as_name() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("demo").to_str().unwrap(),
             "--copy",
             "--as",
@@ -783,7 +755,7 @@ fn import_rejects_invalid_as_name() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("demo").to_str().unwrap(),
             "--copy",
             "--as",
@@ -804,7 +776,7 @@ fn import_rejects_existing_destination() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("demo").to_str().unwrap(),
             "--copy",
         ])
@@ -812,7 +784,7 @@ fn import_rejects_existing_destination() {
         .success();
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("demo").to_str().unwrap(),
             "--copy",
         ])

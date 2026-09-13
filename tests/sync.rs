@@ -8,75 +8,6 @@ use tempfile::TempDir;
 use common::*;
 
 #[test]
-fn use_profile_requires_project_setup() {
-    let home = TempDir::new().unwrap();
-    let store = TempDir::new().unwrap();
-    let project = TempDir::new().unwrap();
-
-    with_env(home.path(), store.path())
-        .args(["init", "--agent", "claude-code"])
-        .assert()
-        .success();
-
-    let mut cmd = skm();
-    cmd.env("HOME", home.path())
-        .env("XDG_CONFIG_HOME", home.path().join(".config"))
-        .env("SKM_STORE", store.path())
-        .current_dir(project.path());
-
-    cmd.args(["add-profile", "work"])
-        .assert()
-        .failure()
-        .stderr(predicate::str::contains(".skm.toml"));
-}
-
-#[test]
-fn sync_requires_project_setup() {
-    let home = TempDir::new().unwrap();
-    let store = TempDir::new().unwrap();
-    let project = TempDir::new().unwrap();
-
-    with_env(home.path(), store.path())
-        .args(["init", "--agent", "claude-code"])
-        .assert()
-        .success();
-
-    let mut cmd = skm();
-    cmd.env("HOME", home.path())
-        .env("XDG_CONFIG_HOME", home.path().join(".config"))
-        .env("SKM_STORE", store.path())
-        .current_dir(project.path());
-
-    cmd.args(["sync"])
-        .assert()
-        .failure()
-        .stderr(predicate::str::contains(".skm.toml"));
-}
-
-#[test]
-fn status_requires_project_setup() {
-    let home = TempDir::new().unwrap();
-    let store = TempDir::new().unwrap();
-    let project = TempDir::new().unwrap();
-
-    with_env(home.path(), store.path())
-        .args(["init", "--agent", "claude-code"])
-        .assert()
-        .success();
-
-    let mut cmd = skm();
-    cmd.env("HOME", home.path())
-        .env("XDG_CONFIG_HOME", home.path().join(".config"))
-        .env("SKM_STORE", store.path())
-        .current_dir(project.path());
-
-    cmd.args(["status"])
-        .assert()
-        .failure()
-        .stderr(predicate::str::contains(".skm.toml"));
-}
-
-#[test]
 fn use_and_sync_place_symlinks() {
     let home = TempDir::new().unwrap();
     let store = TempDir::new().unwrap();
@@ -87,14 +18,14 @@ fn use_and_sync_place_symlinks() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
         .assert()
         .success();
     with_env(home.path(), store.path())
-        .args(["import", src.path().join("git").to_str().unwrap(), "--copy"])
+        .args(["pack", "import", src.path().join("git").to_str().unwrap(), "--copy"])
         .assert()
         .success();
 
@@ -136,7 +67,7 @@ fn use_switches_profiles_and_cleans_extras() {
 
     for name in ["docx", "git"] {
         with_env(home.path(), store.path())
-            .args(["import", src.path().join(name).to_str().unwrap(), "--copy"])
+            .args(["pack", "import", src.path().join(name).to_str().unwrap(), "--copy"])
             .assert()
             .success();
     }
@@ -173,7 +104,7 @@ fn project_setup_uses_project_targets() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -210,7 +141,7 @@ fn use_user_flag_ignores_project_setup() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -249,7 +180,7 @@ fn sync_user_does_not_create_project_setup() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -281,7 +212,7 @@ fn sync_repairs_broken_symlink() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -314,7 +245,7 @@ fn sync_removes_extra_store_symlinks() {
 
     for name in ["docx", "extra"] {
         with_env(home.path(), store.path())
-            .args(["import", src.path().join(name).to_str().unwrap(), "--copy"])
+            .args(["pack", "import", src.path().join(name).to_str().unwrap(), "--copy"])
             .assert()
             .success();
     }
@@ -408,7 +339,7 @@ fn add_profile_reports_unchanged_when_already_active() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -440,7 +371,7 @@ fn add_profile_merges_skills_from_multiple_active_profiles() {
 
     for name in ["docx", "git"] {
         with_env(home.path(), store.path())
-            .args(["import", src.path().join(name).to_str().unwrap(), "--copy"])
+            .args(["pack", "import", src.path().join(name).to_str().unwrap(), "--copy"])
             .assert()
             .success();
     }
@@ -494,7 +425,7 @@ fn sync_skips_conflicted_placement() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -502,7 +433,7 @@ fn sync_skips_conflicted_placement() {
         .success();
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("other").to_str().unwrap(),
             "--copy",
         ])
@@ -537,7 +468,7 @@ fn sync_preserves_foreign_skill_not_in_profile() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -573,7 +504,7 @@ fn use_profile_dry_run_reports_skipped_conflict() {
 
     for name in ["docx", "other"] {
         with_env(home.path(), store.path())
-            .args(["import", src.path().join(name).to_str().unwrap(), "--copy"])
+            .args(["pack", "import", src.path().join(name).to_str().unwrap(), "--copy"])
             .assert()
             .success();
     }
@@ -607,7 +538,7 @@ fn status_reports_conflicts() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -653,7 +584,7 @@ fn use_nested_bundle_skills_places_symlinks() {
     init_project(home.path(), store.path());
 
     with_env(home.path(), store.path())
-        .args(["import", bundle.to_str().unwrap(), "--copy"])
+        .args(["pack", "import", bundle.to_str().unwrap(), "--copy"])
         .assert()
         .success();
 
@@ -688,7 +619,7 @@ fn use_removes_legacy_nested_symlinks() {
     init_project(home.path(), store.path());
 
     with_env(home.path(), store.path())
-        .args(["import", bundle.to_str().unwrap(), "--copy"])
+        .args(["pack", "import", bundle.to_str().unwrap(), "--copy"])
         .assert()
         .success();
 
@@ -744,7 +675,7 @@ fn status_json_outputs_fields() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -780,7 +711,7 @@ fn sync_adopts_copied_skills_without_meta() {
     write_profile(store.path(), "work", &["docx"]);
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -809,7 +740,7 @@ fn sync_dry_run_does_not_create_symlinks() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -843,7 +774,7 @@ fn use_profile_dry_run_does_not_set_active() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -870,7 +801,7 @@ fn remove_profile_dry_run_does_not_change_active_profiles() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])

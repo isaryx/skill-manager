@@ -2,7 +2,7 @@ use std::path::Path;
 
 use chrono::Utc;
 
-use crate::config::{RepoRegistration, SkillMeta};
+use crate::config::{PackRegistration, SkillMeta};
 use crate::error::SkmError;
 use crate::store::remote::discover::{find_skills_root, list_repo_skills};
 use crate::store::remote::git::path_last_commit;
@@ -23,7 +23,7 @@ pub enum RemoteSyncRecord {
 /// Write per-skill meta (`commit`, `synced_at`) for skills in a remote repository.
 pub fn record_remote_skill_sync(
     store: &StorePaths,
-    reg: &RepoRegistration,
+    reg: &PackRegistration,
     skills: &[(String, std::path::PathBuf)],
     checkout: &Path,
     mode: RemoteSyncRecord,
@@ -52,7 +52,7 @@ pub fn record_remote_skill_sync(
             imported_at,
             transfer: "clone".to_string(),
             repo_name: Some(reg.name.clone()),
-            remote_url: Some(reg.url.clone()),
+            remote_url: reg.url.clone(),
             commit: Some(commit),
             synced_at: Some(synced_at.clone()),
         };

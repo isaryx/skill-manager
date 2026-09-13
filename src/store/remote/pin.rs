@@ -21,7 +21,7 @@ pub fn set_repo_pin(store: &StorePaths, name: &str, pin: &str) -> Result<(), Skm
     reg.pin = Some(pin.to_string());
     checkout_ref(&checkout, pin)?;
     let commit = current_commit(&checkout)?;
-    reg.commit = commit.clone();
+    reg.commit = Some(commit.clone());
     reg.updated_at = Utc::now().to_rfc3339();
     reg.last_pull_error = None;
     write_repo(store, &reg)?;
@@ -43,7 +43,7 @@ pub fn clear_repo_pin(store: &StorePaths, name: &str) -> Result<(), SkmError> {
     checkout_default_branch(&checkout)?;
     reg.pin = None;
     let commit = current_commit(&checkout)?;
-    reg.commit = commit.clone();
+    reg.commit = Some(commit.clone());
     reg.updated_at = Utc::now().to_rfc3339();
     reg.last_pull_error = None;
     write_repo(store, &reg)?;

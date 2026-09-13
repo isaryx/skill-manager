@@ -53,6 +53,8 @@ fn auto_color(stream_is_terminal: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #![allow(unsafe_code)]
+
     use std::sync::Mutex;
 
     use super::*;

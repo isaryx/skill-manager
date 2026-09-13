@@ -121,10 +121,10 @@ fn repo_qualified_import_is_searchable_without_a_separate_scan() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             source.path().join("deploy").to_str().unwrap(),
             "--copy",
-            "--repo",
+            "--pack",
             "community",
         ])
         .assert()

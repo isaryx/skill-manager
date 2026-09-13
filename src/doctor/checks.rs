@@ -636,7 +636,7 @@ pub fn check_remotes(store: &StorePaths) -> Result<Vec<Issue>, SkmError> {
                     Issue::info(
                         "remote.sync_meta_missing",
                         format!(
-                            "remote skill `{id}` has no per-skill sync metadata; run `skm update` or `skm sync`"
+                            "remote skill `{id}` has no per-skill sync metadata; run `skm pack pull` or `skm sync`"
                         ),
                     )
                     .with_skill(id.clone()),
@@ -653,7 +653,7 @@ pub fn check_remotes(store: &StorePaths) -> Result<Vec<Issue>, SkmError> {
                         Issue::info(
                             "remote.sync_meta_missing",
                             format!(
-                                "remote skill `{id}` has no recorded commit; run `skm update` or `skm sync`"
+                                "remote skill `{id}` has no recorded commit; run `skm pack pull` or `skm sync`"
                             ),
                         )
                         .with_skill(id.clone()),

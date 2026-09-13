@@ -1,6 +1,6 @@
 # Spec: `skm`
 
-**Version:** 0.5.1 · Architecture: [DESIGN.md](DESIGN.md)
+**Version:** 0.7.0 · Architecture: [DESIGN.md](DESIGN.md)
 
 CLI for managing AI agent skills: one library, named profiles, symlink-based installs.
 
@@ -14,8 +14,8 @@ Global flags:
 |------|--------|
 | `--verbose` / `-v` | Debug logs on stderr |
 | `--store <path>` | Override store (`SKM_STORE`) |
-| `--json` | **Only** `status`, `ls`, `search`, `skill ls`, `skill validate`, `doctor`, `repo ls` — otherwise exit 2 |
-| `--dry-run` | **Only** `sync`, `add-profile`, `remove-profile`, `skill rm`, `destroy`, `update` — preview; no writes |
+| `--json` | **Only** `status`, `ls`, `search`, `skill ls`, `skill validate`, `doctor`, `pack ls` — otherwise exit 2 |
+| `--dry-run` | **Only** `sync`, `pack pull`, `add-profile`, `remove-profile`, `skill rm`, `destroy` — preview; no writes |
 | `--color auto\|always\|never` | Human output styling (`auto` respects `NO_COLOR`) |
 
 `--dry-run` and `--json` cannot be combined.
@@ -24,14 +24,15 @@ Many commands accept `--user` / `-u` for `~/.skm.toml`.
 
 ```bash
 skm init [--agent AGENT]... [--force] [--accept-existing-skills]
-skm import <dir> --copy|--move [--as NAME] [--repo NAME] [--strict]
-skm import github:owner/repo [--strict]    # same as skm repo add
-skm repo add <ref> [--name NAME] [--pin REF] [--strict]
-skm repo browse [--strict]
-skm repo ls [--json]
-skm repo rm <name> [--force]
-skm repo pin <name> [ref] [--clear]
-skm update [name]
+skm pack import <dir> [--move] [--as NAME] [--pack NAME] [--strict]
+skm pack add <ref> [--pack NAME] [--pin REF] [--strict]
+skm pack pull [name]
+skm pack browse [--strict]
+skm pack ls [--json]
+skm pack show <name>
+skm pack rename <old> <new>
+skm pack rm <name> [--force]
+skm pack pin <name> [ref] [--clear]
 
 skm profile setup|extend|ls|show|rm <name>
 skm skill setup|ls|rm <id> [--force]
@@ -44,13 +45,24 @@ skm use-agents
 skm add-agent <agent>
 skm remove-agent <agent>
 skm destroy [--force]
-skm sync [--no-pull]
+skm sync [--strict]
 skm status
 skm scan
 skm doctor [--json]
 ```
 
 Agents: `generic` (Codex, Cursor, Gemini CLI, Copilot CLI), `claude-code`, `cursor`, `gemini-cli`, `copilot-cli`.
+
+### Command layers
+
+Commands fall into two layers (also shown in `skm --help`):
+
+| Layer | Commands | `./.skm.toml` |
+|-------|----------|----------------|
+| **Store** | `pack`, `profile`, `skill`, `ls`, `scan`, `search`, `doctor` | Not required |
+| **Project** | `init`, `sync`, `status`, `use-profiles`, `add-profile`, `remove-profile`, `use-agents`, `add-agent`, `remove-agent`, `destroy` | Required unless `--user` |
+
+Store commands mutate the skill library, pack registry, and index. Project commands read or write `./.skm.toml` and agent symlinks. Update remote checkouts with **`skm pack pull`** (store); wire agents with **`skm sync`** or profile commands (project). See [Pull and symlink refresh](#pull-and-symlink-refresh).
 
 `--agent` is repeatable and comma-separated (`--agent claude-code,cursor`); repeats are collapsed. Omitted on a TTY, the agents are picked from a checkbox list pre-checked with agents whose skills directory already exists in the project root (`--user`: under `$HOME`). `--agent` overrides; off-TTY unchanged.
 
@@ -78,14 +90,15 @@ active = ["work"]
 id = "agent-skills/deploy"
 ```
 
-Remote and repo-prefixed skills use a **repo-qualified id**: registered repo name, `/`, then the skill path inside that repo. Local imports without `--repo` keep single-segment or bundle-relative ids (e.g. `docx`, `engineering/tdd`). Profiles, `skm ls`, meta, `status`, and `doctor` use the full qualified id; agent directories still get flat placement names (`deploy`, or `agent-skills__deploy` when the leaf collides).
+Remote and pack-qualified skills use a **pack-qualified id**: pack name, `/`, then the skill path inside that pack. Local single-skill imports without `--pack` keep a single-segment id (e.g. `docx`). Skill trees auto-create a pack from the source directory name. Profiles, `skm ls`, meta, `status`, and `doctor` use the full qualified id; agent directories still get flat placement names (`deploy`, or `agent-skills__deploy` when the leaf collides).
 
 Store path: `--store` → `SKM_STORE` → app config → `~/.skill-store`.
 
 | Command | Setup file |
 |---------|------------|
-| Most commands | `./.skm.toml` if present, else `~/.skm.toml` |
-| `skm status`, `skm sync`, `skm use-profiles`, `skm add-profile`, `skm remove-profile`, `skm use-agents`, `skm add-agent`, `skm remove-agent` | Requires `./.skm.toml` (unless `--user`) |
+| Store commands (`pack`, `profile`, `skill`, `ls`, `scan`, `search`, `doctor`) | Not required |
+| Commands that accept `--user` without a project file | `./.skm.toml` if present, else `~/.skm.toml` |
+| Project commands (see [Command layers](#command-layers)) | Requires `./.skm.toml` (unless `--user`) |
 
 ---
 
@@ -103,31 +116,36 @@ Requires `./.skm.toml` in the current directory (does not fall back to `~/.skm.t
 
 TTY: confirm, default no. Off-TTY: `--force`. `--dry-run` prints the plan and writes nothing. Missing `[profile].active`, or an active name with no matching profile in the store, prints `warning: profile not found` (same wording as the error). Unknown agent names in the file are warned about; their directories are not cleaned because skm cannot resolve them.
 
-### `skm import`
+### `skm pack`
 
-Requires initialized store. `--copy` and `--move` are required and mutually exclusive.
+Pack commands manage skill collections (local copies and remote git sources). Store commands do not require `./.skm.toml`.
 
-- Single skill: `SKILL.md` at root, no nested trees
-- Skill tree: one or more `SKILL.md` at any depth under one bundle name
-- `--repo <name>` stores under a repo-qualified id (`agent-skills/deploy`); sets `repo_name` in meta while keeping `source_type` local until git provenance exists
-- `github:owner/repo` as `<dir>` registers a remote (same as `skm repo add`); `--copy`, `--move`, and `--as` are rejected
-- Writes `.skm/meta/<name>.toml`, rebuilds index
+#### `pack import`
+
+Requires initialized store. Default is copy; pass `--move` to remove the original. `--copy` and `--move` are mutually exclusive.
+
+- Single skill: `SKILL.md` at root, no nested trees; `--as` sets the skill name
+- Skill tree: one or more `SKILL.md` at any depth; auto-creates a pack named after the source directory (override with `--pack`)
+- `--pack <name>` stores under a pack-qualified id (`my-tools/deploy`)
+- Rejects `github:…` paths (use `pack add`)
+- Writes `.skm/packs/<name>.toml` for collections, `.skm/meta/…`, rebuilds index
 - Rejects overwrite and reserved names (`.skm`, leading `.`)
 
-### Remote repositories (`skm repo`, `skm update`)
+#### `pack add` / `pack pull` / remote management
 
-Register git repositories as skill sources. `owner/repo` resolves to GitHub HTTPS; any other `git clone` URL (GitLab, SSH, `file://`, local path) passes through. Skills are symlinked into the library under a repo-qualified id (`myskills/deploy`). Requires `git` on `PATH` for clone and pull.
+Register git repositories as remote packs. `owner/repo` resolves to GitHub HTTPS; any other `git clone` URL (GitLab, SSH, `file://`, local path) passes through. Skills are symlinked into the library under a pack-qualified id (`my-tools/deploy`). Requires `git` on `PATH` for clone and pull.
 
-- `repo add` — clone into `.skm/remotes/<name>/`, symlink skills into `$STORE/<name>/…`, no agent wiring (`--pin` for branch/tag/commit)
-- `repo browse` — interactive [skills.sh](https://skills.sh) leaderboard; filter and multi-select repos to register (TTY; see [Git remote sources](#git-remote-sources))
-- `repo ls` — list registered remotes (`--json` for scripts; includes optional `pin`)
-- `repo rm` — remove registry, checkout, and library symlinks (`--force` when profiles still reference skills)
-- `repo pin` — pin to a branch, tag, or commit; `--clear` tracks default branch again
-- `update` — pull all or one remote, refresh library symlinks; does not change agent links (`--dry-run` supported)
-- `sync` / `add-profile` / `remove-profile` — pull remotes first unless `sync --no-pull`
-- `import github:owner/repo` — same as `repo add` (reject `--copy`, `--move`, `--as`)
+- `pack add` — clone into `.skm/remotes/<owner>/<repo>/`, symlink skills into `$STORE/<pack>/…`, no agent wiring (`--pin` for branch/tag/commit)
+- `pack pull [name]` — pull remote packs and refresh library symlinks; does not change agent links (`--dry-run` supported)
+- `pack browse` — interactive [skills.sh](https://skills.sh) leaderboard (TTY)
+- `pack ls` — list all packs, local and remote (`--json`)
+- `pack show` / `pack rename` / `pack rm` — inspect and manage collections
+- `pack pin` — remote only: pin to branch/tag/commit; `--clear` tracks default branch again; rejects local packs
+- `pack pull` and `pack pin` with a **local** pack name → usage error (exit 2)
 
-Remote commands are **store commands** (no `./.skm.toml` required). Library entries are symlinks into `.skm/remotes/<name>/`; auth via SSH keys or `GITHUB_TOKEN` / `gh` — no tokens in store files. `skm scan` does not pull; pull is `update` / `sync` only. Layout, discovery, and schemas: [Git remote sources](#git-remote-sources).
+Library entries for remotes are symlinks into `.skm/remotes/…`; auth via SSH keys or `GITHUB_TOKEN` / `gh` — no tokens in store files. `skm scan` does not pull; remote updates are `pack pull` only. Layout, discovery, and schemas: [Git remote sources](#git-remote-sources).
+
+Profile and sync commands reconcile agent symlinks only — run `pack pull` first when upstream remote skills may have changed.
 
 ### Profiles & library skills
 
@@ -270,7 +288,9 @@ whole list is visible.
 
 ### `skm use-profiles` / `skm sync`
 
-Both call `reconcile()` after optionally pulling registered remotes (unless `sync --no-pull`). Pull uses `git pull --ff-only` per repo; one failed pull warns and continues. See [Git remote sources](#git-remote-sources).
+Both call `reconcile()` to refresh agent symlinks. They do not pull remote packs — run `skm pack pull` first when upstream skills may have changed. See [Git remote sources](#git-remote-sources).
+
+Pass `--strict` on `sync` to fail (instead of warn) when active profile skills have invalid `SKILL.md` frontmatter.
 
 Reconcile: validate → fix (rebuild index, adopt missing meta) → sync the managed
 local exclude (when `ignore_links` is on) → clean stale `skm` symlinks → apply links. The exclude
@@ -357,7 +377,7 @@ A selection that names the same agents in a different order is treated as unchan
 
 Checks `SKILL.md` frontmatter against the Agent Skills spec (same rules as [myskills `validate.Spec`](https://github.com/jverhoeks/myskills/blob/main/internal/validate/validate.go)): required `name` and `description`, `name` matches the directory and `[a-z][a-z0-9]*(-[a-z0-9]+)*`, length limits (`name` ≤ 64, `description` ≤ 1024, `compatibility` ≤ 500 when present). Human output lists each issue; `--json` emits `{ "path", "valid", "issues" }`. Exit 0 when valid, 1 when invalid.
 
-`skm import` and `skm sync` warn on spec violations by default; pass `--strict` to fail instead.
+`skm pack import` and `skm sync` warn on spec violations by default; pass `--strict` to fail instead.
 
 ### `skm scan`
 
@@ -365,7 +385,7 @@ Rebuilds `index.db` from every on-disk skill, including disabled ones. Stores th
 
 ### `skm search`
 
-Searches the index, not the live files. All query terms must match case-insensitively in the skill ID or description. Human output is one row per hit: id, enabled/disabled, comma-separated profile names (`-` if none), and a truncated description. `--json` emits `[{ "id", "enabled", "profiles", "description" }]` with the full description. Re-run `skm scan` (or any command that rebuilds the index, such as `import` / `sync`) after editing `SKILL.md`.
+Searches the index, not the live files. All query terms must match case-insensitively in the skill ID or description. Human output is one row per hit: id, enabled/disabled, comma-separated profile names (`-` if none), and a truncated description. `--json` emits `[{ "id", "enabled", "profiles", "description" }]` with the full description. Re-run `skm scan` (or any command that rebuilds the index, such as `pack import` / `sync`) after editing `SKILL.md`.
 
 ### `skm doctor`
 
@@ -378,7 +398,7 @@ Read-only health report. Setup selection same as `sync`.
 | `config.no_agents` | error | `placement.agents` is empty |
 | `profile.missing_ref` | error | Profile references missing skill |
 | `profile.resolve_conflict` | error | Active profiles share a placement name that cannot be disambiguated |
-| `profile.disambiguated_placement` | info | Leaf name collision; skill wired as `repo__leaf` instead of `leaf` |
+| `profile.disambiguated_placement` | info | Leaf name collision; skill wired as `my-tools__deploy` instead of `deploy` |
 | `profile.extend_broken` | error | Cycle, over-deep chain, or missing profile in `extends` |
 | `index.stale` | warn | Index count ≠ disk |
 | `skill.missing_skill_md` | warn | Dir looks like skill, no `SKILL.md` |
@@ -389,12 +409,12 @@ Read-only health report. Setup selection same as `sync`.
 | `link.extra` | info | Store-owned symlink not in active profiles |
 | `link.conflict` | info | Profile placement blocked by a non-skm entry at that name |
 | `link.tracked` | warn | `ignore_links` on, skills dir in a git worktree, and a store-owned symlink is tracked (`git ls-files`). Message names the path and hints `git rm --cached <path>` — skm never untracks |
-| `remote.checkout_missing` | error | Registered remote has no checkout under `.skm/remotes/` |
-| `remote.pull_failed` | warn | Last pull for a registered remote failed |
-| `remote.library_broken` | warn | Library symlink for a remote skill does not resolve |
-| `remote.stale` | warn | Remote skill checkout changed since last recorded `commit` (JSON includes `recorded_commit`, `current_commit`) |
-| `remote.sync_meta_missing` | info | Remote library skill lacks per-skill sync meta (pre-0.5.x store or not yet synced) |
-| `remote.no_skills` | info | Registered remote, zero skills discovered in checkout |
+| `remote.checkout_missing` | error | Registered pack has no checkout under `.skm/remotes/` |
+| `remote.pull_failed` | warn | Last pull for a registered pack failed |
+| `remote.library_broken` | warn | Library symlink for a remote pack skill does not resolve |
+| `remote.stale` | warn | Remote pack checkout changed since last recorded `commit` (JSON includes `recorded_commit`, `current_commit`) |
+| `remote.sync_meta_missing` | info | Remote pack skill lacks per-skill sync meta (pre-0.5.x store or not yet synced) |
+| `remote.no_skills` | info | Registered pack, zero skills discovered in checkout |
 | `config.no_active_profile` | info | No active profiles (skips link checks) |
 
 Exit **1** on any `warn` or `error`; **0** on success or `info` only.
@@ -413,7 +433,7 @@ Data on stdout only; no ANSI on stdout. On failure, see [Structured failures](#s
 
 **`status`:** `{ agents: [{ agent, skills_path, skills: [{ name, store_id, source, source_type? }], conflicts: [{ name, store_id, reason: "conflicted" }] }], profiles }`
 
-**`repo ls`:** `{ repos: [{ name, url, commit, skills_root, skill_count, updated_at, pin? }] }`
+**`pack ls`:** `{ packs: [{ name, kind, url?, source_path?, commit?, skills_root?, skill_count, updated_at, pin? }] }`
 
 **`ls` / `skill ls`:** `{ skills: [...] }` and/or `{ profiles: [...] }` depending on filters.
 
@@ -425,8 +445,8 @@ Data on stdout only; no ANSI on stdout. On failure, see [Structured failures](#s
 
 | Stream | Content |
 |--------|---------|
-| stdout | Data (`status`, `ls`, `import` tree IDs, `--json` success payloads) |
-| stderr | Progress, warnings, errors, logs (`--verbose` / `RUST_LOG`) |
+| stdout | Data (`status`, `ls`, `pack import` tree IDs, `--json` success payloads) |
+| stderr | Progress, warnings, errors, logs (`--verbose` / `RUST_LOG`; `RUST_LOG` is respected when already set) |
 
 ### Human message prefixes
 
@@ -490,8 +510,8 @@ Register git repos as skill sources ([myskills](https://github.com/jverhoeks/mys
 ```
 ~/.skill-store/
 ├── .skm/
-│   ├── remotes/myskills/       # git checkout
-│   ├── repos/myskills.toml     # registry (url, commit, skills_root, pin?)
+│   ├── remotes/owner/repo/     # git checkout
+│   ├── packs/myskills.toml     # pack registry (kind, url?, checkout?, pin?, source_path?)
 │   ├── meta/myskills.toml      # bundle provenance (source_type=remote)
 │   ├── meta/myskills/deploy.toml  # per-skill commit + synced_at
 │   └── …
@@ -501,53 +521,52 @@ Register git repos as skill sources ([myskills](https://github.com/jverhoeks/mys
 
 Discovery walks `$STORE/` (`.skm/` skipped). Scan does not walk `.skm/remotes/` directly.
 
-| | Local import | Remote `repo add` |
-|--|--------------|-------------------|
-| Library path | `$STORE/<id>/` files | `$STORE/<repo>/<skill>/` symlink |
+| | Local `pack import` | Remote `pack add` |
+|--|---------------------|-------------------|
+| Library path | `$STORE/<pack>/<skill>/` files | `$STORE/<pack>/<skill>/` symlink |
 | `source_type` | `local` / `local-bundle` | `remote` |
 | `commit` / `remote_url` | absent | set |
-| Update | re-import | `update` / `sync` pull |
+| Update | re-import | `pack pull` |
 
 ### Skill discovery in checkouts
 
-First directory under the checkout root with an immediate child containing `SKILL.md`, in order: `skills/`, `.agents/skills/`, `.cursor/skills/`, `.github/skills/`, `.claude/skills/`, `.copilot/skills/`. If none match and `SKILL.md` is at the repo root, the repo is a single-skill source (library id = registry name). Nested skills: `<repo-name>/<path-within-root>`.
+First directory under the checkout root with an immediate child containing `SKILL.md`, in order: `skills/`, `.agents/skills/`, `.cursor/skills/`, `.github/skills/`, `.claude/skills/`, `.copilot/skills/`. If none match and `SKILL.md` is at the repo root, the repo is a single-skill source (library id = pack name). Nested skills: `<pack-name>/<path-within-root>`.
 
 ### Registry and meta
 
-`.skm/repos/<name>.toml`: `version`, `name`, `url`, `checkout`, `commit`, `skills_root`, `cloned_at`, `updated_at`, optional `pin`.
+`.skm/packs/<name>.toml`: `version`, `name`, `kind` (`local` | `remote`), `updated_at`, plus kind-specific fields. Remote packs: `url`, `checkout`, `commit`, `skills_root`, `cloned_at`, optional `pin`. Local packs: `source_path`, `transfer`, `imported_at`.
 
 Bundle `.skm/meta/<name>.toml`: `source_type = "remote"`, `repo_name`, `remote_url`, `path`, `commit`, `hash`, `imported_at`, `transfer = "clone"`.
 
-Per-skill `.skm/meta/<repo>/<skill>.toml`: same fields plus `synced_at` (updated on `update` and `sync`).
+Per-skill `.skm/meta/<pack>/<skill>.toml`: same fields plus `synced_at` (updated on `pack pull` and project `sync` / `use-profiles`).
 
-### `repo add` behavior
+### `pack add` behavior
 
 1. `owner/repo` → `https://github.com/owner/repo.git`; other HTTPS/SSH/`file://`/paths pass through.
 2. Reject duplicate name or URL (exit 2).
 3. `git clone` → discover → write registry + meta → library symlinks → rebuild index. No profile or agent changes.
 4. Clone failure rolls back checkout (exit 1). Zero skills: exit 0 with warning; registry kept.
 
-### `repo browse`
+### `pack browse`
 
-TTY required. Fetches `https://skills.sh/api/skills` (JSON); on failure scrapes homepage HTML (`href="/owner/repo/skill"`, weekly install counts). Multi-select registers via `repo add`. Already registered GitHub repos: `registered`, not selectable. Fetch failure: `failed to fetch skills.sh leaderboard: …` (exit 1).
+TTY required. Fetches `https://skills.sh/api/skills` (JSON); on failure scrapes homepage HTML (`href="/owner/repo/skill"`, weekly install counts). Multi-select registers via `pack add`. Already registered GitHub repos: `registered`, not selectable. Fetch failure: `failed to fetch skills.sh leaderboard: …` (exit 1).
 
 ### Pull and symlink refresh
 
-`update` / `sync` (unless `--no-pull`): `git pull --ff-only` per repo; warn and continue on failure; refresh library symlinks (add/remove/repoint); update registry, bundle meta, and per-skill `commit` / `synced_at`. `update` does not call `reconcile()` (no agent symlink changes).
+`pack pull`: `git pull --ff-only` per remote pack; warn and continue on failure; refresh library symlinks (add/remove/repoint); update registry, bundle meta, and per-skill `commit` / `synced_at`. `pack pull` does not call `reconcile()` (no agent symlink changes).
 
 | Command | Pull | Library symlinks | Agent symlinks |
 |---------|------|------------------|----------------|
 | `scan` | No | No | No |
-| `update` | Yes | Yes | No |
-| `sync` | Yes* | Yes | Yes |
-
-\*unless `--no-pull`
+| `pack pull` | Yes | Yes | No |
+| `sync` / `add-profile` / `remove-profile` / `use-profiles` | No | No | Yes |
 
 ### Remote errors
 
 | Situation | Behavior |
 |-----------|----------|
 | Duplicate name / URL | Exit 2 |
+| Pack referenced by profiles (`pack.referenced_by_profiles`) | Exit 2 unless `--force` on `pack rm` |
 | `git clone` fails | Exit 1, rollback checkout |
 | `git pull` fails | Warn, skip repo, continue |
 | skills.sh fetch fails | Exit 1 |

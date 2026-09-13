@@ -3,16 +3,17 @@ use std::path::PathBuf;
 
 use chrono::Utc;
 
-use crate::config::{RepoRegistration, SkillMeta};
+use crate::config::{PackKind, PackRegistration, SkillMeta, PACK_VERSION};
 use crate::db::rebuild_from_store;
 use crate::error::SkmError;
 use crate::progress;
+use crate::store::packs::registry::{find_remote_by_url, write_pack};
 use crate::store::remote::discover::{find_skills_root, list_repo_skills};
 use crate::store::remote::git::{clone_repo, current_commit};
 use crate::store::remote::link::{collect_repo_library_links, install_library_symlinks};
 use crate::store::remote::meta::{record_remote_skill_sync, RemoteSyncRecord};
 use crate::store::remote::paths::{checkout_path, remotes_dir};
-use crate::store::remote::registry::{find_by_url, resolve_alias, write_repo};
+use crate::store::remote::registry::resolve_alias;
 use crate::store::remote::url::{checkout_relative_from_url, name_from_url, resolve_url};
 use crate::store::{write_meta, StorePaths};
 use crate::util::skill_spec::check_skill_specs_for_import;
@@ -28,9 +29,9 @@ pub fn register_repo(
     store.ensure_initialized()?;
 
     let url = resolve_url(ref_str)?;
-    if let Some(existing) = find_by_url(store, &url)? {
+    if let Some(existing) = find_remote_by_url(store, &url)? {
         progress::step(format!(
-            "remote already registered as `{}`",
+            "remote already registered as pack `{}`",
             existing.name
         ));
         let ids = collect_repo_library_links(store, &existing.name)?;
@@ -58,7 +59,7 @@ pub fn register_repo(
         Some(root) => root,
         None => {
             progress::warn(format!(
-                "no skills discovered in repository `{alias}`; registry kept for retry"
+                "no skills discovered in pack `{alias}`; registry kept for retry"
             ));
             write_empty_registration(store, &alias, &url, &checkout_rel, pin)?;
             rebuild_from_store(store)?;
@@ -75,26 +76,30 @@ pub fn register_repo(
 
     let commit = current_commit(&checkout)?;
     let now = Utc::now().to_rfc3339();
-    let reg = RepoRegistration {
-        version: 1,
+    let reg = PackRegistration {
+        version: PACK_VERSION,
         name: alias.clone(),
-        url: url.clone(),
-        checkout: checkout_rel,
-        commit: commit.clone(),
-        skills_root: skills_root.segment.clone(),
-        cloned_at: now.clone(),
+        kind: PackKind::Remote,
         updated_at: now.clone(),
+        url: Some(url.clone()),
+        checkout: Some(checkout_rel),
+        commit: Some(commit.clone()),
+        skills_root: Some(skills_root.segment.clone()),
+        cloned_at: Some(now.clone()),
         last_pull_error: None,
         pin: pin.map(ToString::to_string),
+        source_path: None,
+        transfer: None,
+        imported_at: None,
     };
-    write_repo(store, &reg)?;
+    write_pack(store, &reg)?;
 
     let checkout_abs = checkout.canonicalize().unwrap_or_else(|_| checkout.clone());
     let meta = SkillMeta {
         source_type: "remote".to_string(),
         path: checkout_abs.to_string_lossy().into_owned(),
         hash: hash_directory(&checkout)?,
-        imported_at: now,
+        imported_at: now.clone(),
         transfer: "clone".to_string(),
         repo_name: Some(alias.clone()),
         remote_url: Some(url),
@@ -108,7 +113,7 @@ pub fn register_repo(
     rebuild_from_store(store)?;
 
     if installed.is_empty() {
-        progress::warn(format!("no skills linked from repository `{alias}`"));
+        progress::warn(format!("no skills linked from pack `{alias}`"));
     }
 
     for id in &installed {
@@ -127,18 +132,22 @@ fn write_empty_registration(
     let checkout = checkout_path(store, checkout_rel);
     let commit = current_commit(&checkout)?;
     let now = Utc::now().to_rfc3339();
-    let reg = RepoRegistration {
-        version: 1,
+    let reg = PackRegistration {
+        version: PACK_VERSION,
         name: alias.to_string(),
-        url: url.to_string(),
-        checkout: checkout_rel.to_string(),
-        commit,
-        skills_root: String::new(),
-        cloned_at: now.clone(),
-        updated_at: now,
+        kind: PackKind::Remote,
+        updated_at: now.clone(),
+        url: Some(url.to_string()),
+        checkout: Some(checkout_rel.to_string()),
+        commit: Some(commit),
+        skills_root: Some(String::new()),
+        cloned_at: Some(now.clone()),
         last_pull_error: None,
         pin: pin.map(ToString::to_string),
+        source_path: None,
+        transfer: None,
+        imported_at: None,
     };
-    write_repo(store, &reg)?;
+    write_pack(store, &reg)?;
     Ok(())
 }

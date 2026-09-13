@@ -2,7 +2,7 @@
 
 **skm** manages a local library of [Agent Skills](https://agentskills.io) and wires them into Claude Code, Cursor, and other tools via symlinks. You keep one canonical store, group skills into named profiles, and run `skm sync` to reconcile links.
 
-Import skills from disk, **register git repositories** (GitHub `owner/repo`, GitLab, SSH), **browse [skills.sh](https://skills.sh)** to add popular repos, and **pull upstream** with `skm update` or `skm sync`.
+Import skills from disk, **register git repositories** (GitHub `owner/repo`, GitLab, SSH), **browse [skills.sh](https://skills.sh)** to add popular repos, and **pull upstream** with `skm pack pull`.
 
 A skill is a directory with a `SKILL.md` file at its root (or nested under a skill tree).
 
@@ -10,7 +10,7 @@ A skill is a directory with a `SKILL.md` file at its root (or nested under a ski
 
 ```bash
 skm init --agent claude-code           # or --agent claude-code,cursor for several
-skm import ./my-skill --copy
+skm pack import ./my-skill
 skm profile setup work
 skm add-profile work
 skm status
@@ -33,13 +33,13 @@ Most project commands read `./.skm.toml` in the current directory. Pass `--user`
 
 | Piece | What it does |
 |-------|----------------|
-| **Store** | Canonical skill library — local copies (`import`) or symlinks into git checkouts (`repo add`) |
+| **Store** | Canonical skill library — local copies (`pack import`) or symlinks into git checkouts (`pack add`) |
 | **Profile** | A named set of skills to activate together (`work`, `personal`, …) |
-| **Sync** | Pulls remotes (optional), then symlinks active profile skills into every target agent directory |
+| **Sync** | Symlinks active profile skills into every target agent directory |
 
 **Store vs profile:** `skm skill setup` controls which store skills are enabled (disable without deleting). `skm profile setup` picks which enabled skills belong to a profile. Both open a full-screen picker; keys are shown in the bar at the bottom of the screen.
 
-**Remote repos:** `skm repo add` clones into the store and symlinks skills into the library (`myskills/deploy`). They are not wired to agents until you add them to a profile and sync. Use `skm repo ls` to see registered remotes; `skm doctor` warns when a remote checkout has moved on (`remote.stale`).
+**Remote packs:** `skm pack add` clones into the store and symlinks skills into the library (`my-tools/deploy`). They are not wired to agents until you add them to a profile and sync. Use `skm pack ls` to see registered packs; `skm doctor` warns when a remote checkout has moved on (`remote.stale`).
 
 ## Install
 
@@ -57,7 +57,7 @@ brew install isaryx/collection/skm
 curl -fsSL https://raw.githubusercontent.com/isaryx/skill-manager/master/scripts/install.sh | bash
 ```
 
-Pin a release with `SKM_VERSION=v0.5.1` or `--version v0.5.1`. Use `--install-dir` for a custom path and `--dry-run` to preview. Unsupported OS or architecture exits with a clear error.
+Pin a release with `SKM_VERSION=v0.7.0` or `--version v0.7.0`. Use `--install-dir` for a custom path and `--dry-run` to preview. Unsupported OS or architecture exits with a clear error.
 
 Other install paths: download a binary from [GitHub Releases](https://github.com/isaryx/skill-manager/releases), build from source with `cargo install --path .`, or run `scripts/check-update.sh` to compare against the latest release. Details in [docs/SPEC.md](docs/SPEC.md).
 
@@ -66,9 +66,9 @@ Other install paths: download a binary from [GitHub Releases](https://github.com
 **Import from outside the store**
 
 ```bash
-skm import ./path/to/skill --copy          # or --move
-skm import github:owner/repo             # register a GitHub remote (no --copy/--move)
-skm import ./skill-tree --copy --as local  # nested skills under one bundle name
+skm pack import ./path/to/skill          # copy (default); pass --move to relocate
+skm pack import ./skill-tree             # auto-creates pack from directory name
+skm pack import ./skill --pack my-tools  # single skill under a pack
 ```
 
 **Copy skills into the store yourself**
@@ -78,24 +78,23 @@ If you place skill folders directly under the store (for example `cp -r ./local 
 **Register or browse git skill repos**
 
 ```bash
-skm repo add owner/repo                        # GitHub shorthand
-skm repo add https://gitlab.com/g/skills.git --name skills
-skm import github:owner/repo                   # same as repo add
-skm repo browse                                # skills.sh leaderboard (TTY)
-skm repo ls                                    # list registered remotes
+skm pack add owner/repo                              # GitHub shorthand
+skm pack add github:owner/repo                       # same
+skm pack add https://gitlab.com/g/skills.git --pack skills
+skm pack browse                                      # skills.sh leaderboard (TTY)
+skm pack ls                                          # list registered packs
 
-skm profile setup work                         # pick remote skills (e.g. myskills/deploy)
+skm profile setup work                               # pick remote skills (e.g. my-tools/deploy)
 skm add-profile work
-skm update                                     # pull upstream without re-wiring agents
-skm sync                                       # pull + refresh agent symlinks
-skm sync --no-pull                             # offline: skip pull, reconcile only
+skm pack pull                                        # update remote packs in the store
+skm sync                                             # refresh agent symlinks
 
-skm repo pin myskills v1.0.0                   # optional: pin checkout
-skm repo pin myskills --clear                  # track default branch again
-skm repo rm myskills --force                   # remove when no longer needed
+skm pack pin my-tools v1.0.0                         # optional: pin checkout
+skm pack pin my-tools --clear                        # track default branch again
+skm pack rm my-tools --force                         # remove when no longer needed
 ```
 
-Requires `git` for `repo add`, `update`, and the pull phase of `sync`. See [docs/SPEC.md](docs/SPEC.md#git-remote-sources).
+Requires `git` for `pack add` and `pack pull`. See [docs/SPEC.md](docs/SPEC.md#git-remote-sources).
 
 **Compose profiles**
 
@@ -146,7 +145,7 @@ Grouped overview — every flag and exit code is in [docs/SPEC.md](docs/SPEC.md)
 | Group | Commands |
 |-------|----------|
 | Setup | `init`, `destroy` |
-| Store | `import`, `repo add/ls/rm/pin/browse`, `update`, `scan`, `search`, `ls`, `skill ls/setup/rm/validate` |
+| Store | `pack import/add/pull/ls/show/rename/rm/pin/browse`, `scan`, `search`, `ls`, `skill ls/setup/rm/validate` |
 | Profiles | `profile setup/ls/show/rm/extend`, `use-profiles`, `add-profile`, `remove-profile` |
 | Agents | `use-agents`, `add-agent`, `remove-agent` |
 | Sync & status | `sync`, `status`, `doctor` |
@@ -157,14 +156,14 @@ Global flags: `--verbose` / `-v`, `--store <path>` (env: `SKM_STORE`), `--json`,
 
 - Set `SKM_STORE` or pass `--store <path>` to select the store without a prompt.
 - Pass `--agent` to `skm init`; repeat it or comma-separate for several agents (`--agent claude-code,cursor`). Use `skm add-agent` / `skm remove-agent` to change the set after init. If a target directory already contains skills, also pass `--accept-existing-skills`.
-- Use `--json` with `status`, `ls`, `search`, `skill ls`, `skill validate`, `doctor`, and `repo ls`. Structured data stays on stdout; progress and errors go to stderr.
+- Use `--json` with `status`, `ls`, `search`, `skill ls`, `skill validate`, `doctor`, and `pack ls`. Structured data stays on stdout; progress and errors go to stderr.
 - With `--json`, a failed command prints one JSON error envelope on stderr (`error.code`, `error.message`, `error.retryable`). Dispatch on `code`, not on `message`.
 - Human stderr prefixes: indented lines for progress, `warning:` for non-fatal issues, `error:` for fatal failures.
-- Use `--dry-run` before `sync`, `update`, `add-profile`, `remove-profile`, or `skill rm`. Non-interactive `skill rm` also requires `--force`.
+- Use `--dry-run` before `sync`, `pack pull`, `add-profile`, `remove-profile`, or `skill rm`. Non-interactive `skill rm` also requires `--force`.
 - Exit codes: `0` success, `1` runtime or health-check failure, `2` invalid usage or resolution conflicts.
 
 ```bash
-skm update --dry-run
+skm pack pull --dry-run
 skm sync --dry-run
 skm add-profile work --dry-run
 skm skill rm docx --dry-run

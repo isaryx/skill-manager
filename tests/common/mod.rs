@@ -87,6 +87,7 @@ pub fn git_available() -> bool {
 pub fn git_succeeds(project: &Path, args: &[&str]) -> bool {
     ProcessCommand::new("git")
         .current_dir(project)
+        .env("PRE_COMMIT_ALLOW_NO_CONFIG", "1")
         .args(args)
         .status()
         .is_ok_and(|status| status.success())
@@ -182,7 +183,7 @@ pub fn activate_docx(home: &Path, store: &Path) {
     write_skill(src.path(), "docx");
     with_env(home, store)
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])

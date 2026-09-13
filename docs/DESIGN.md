@@ -1,8 +1,8 @@
 # Design
 
-**CLI:** `skm` · **Version:** 0.5.1
+**CLI:** `skm` · **Version:** 0.7.0 · User behavior: [SPEC.md](SPEC.md)
 
-Contributor-facing architecture. User-visible behavior lives in [SPEC.md](SPEC.md). CLI conventions: [../guides/cli-guidelines.md](../guides/cli-guidelines.md).
+Contributor-facing architecture. CLI conventions: [../guides/cli-guidelines.md](../guides/cli-guidelines.md).
 
 ---
 
@@ -14,6 +14,7 @@ Contributor-facing architecture. User-visible behavior lives in [SPEC.md](SPEC.m
 | **Library** | All skill dirs under `$STORE/` (flat or nested). |
 | **Skill ID** | Store-relative path to a skill dir (`docx`, `engineering/tdd`). |
 | **Bundle** | Skill tree rooted at one store prefix; one meta file at bundle root (`local.toml` covers `local/*`). |
+| **Pack** | Named skill collection (local copy or remote git source). Registry at `.skm/packs/<name>.toml`; skills use pack-qualified IDs (`my-tools/deploy`). |
 | **Profile** | Named skill selection in `.skm/profiles/<name>.toml`. May `extends` other profiles. |
 | **Flattened profile** | A profile's own skills plus everything it extends, deduplicated by ID. |
 | **Enabled skill** | Not listed in `.skm/disabled.toml`. |
@@ -25,7 +26,7 @@ Contributor-facing architecture. User-visible behavior lives in [SPEC.md](SPEC.m
 ## End-to-end flow
 
 ```
-skm import / cp+scan
+skm pack import / cp+scan
         │
         ▼
      STORE  ── discover_skill_ids() ──▶  index.db (cache)
@@ -38,6 +39,8 @@ skm import / cp+scan
     sync::reconcile()  ──▶  agent target dir (symlinks)
 ```
 
+**Store vs project:** `skm pack pull` updates remote checkouts and library symlinks only. **`sync::reconcile()`** (and profile wiring commands) update agent symlinks only — run `pack pull` first when upstream skills may have changed.
+
 **`reconcile()`** is the only code path that creates or removes agent symlinks. **`resolver`** has no I/O (unit-tested in isolation).
 
 **Ownership rule:** a symlink is `skm`-owned iff its target resolves inside the canonical store root. Hand-installed or project-bundled skills in the agent dir are never deleted or overwritten. A top-level entry that is not store-owned is a **foreign occupant**; reconcile skips wiring that name and reports it as a conflict in `status` and `doctor` (`link.conflict`). Shared logic: `sync/links.rs` (`is_foreign_occupant`, `walk_store_owned_symlinks`, `is_store_owned_symlink`).
@@ -49,22 +52,22 @@ skm import / cp+scan
 ```
 ~/.skill-store/
 ├── .skm/
-│   ├── remotes/<repo>/            # git checkouts (remote sources only)
-│   ├── repos/<repo>.toml          # remote registry
+│   ├── remotes/<owner>/<repo>/   # git checkouts (remote packs)
+│   ├── packs/<name>.toml         # pack registry (local + remote)
 │   ├── profiles/work.toml
 │   ├── meta/
 │   │   ├── docx.toml              # single-skill provenance
 │   │   ├── local.toml             # bundle meta for local/*
-│   │   └── <repo>/<skill>.toml    # per-skill remote sync meta
+│   │   └── <pack>/<skill>.toml    # per-skill remote sync meta
 │   ├── disabled.toml              # optional
 │   └── index.db                   # rebuildable SQLite cache
-├── <repo>/<skill>/  →  .skm/remotes/…   # remote library symlinks
+├── <pack>/<skill>/  →  .skm/remotes/…   # remote library symlinks
 ├── docx/SKILL.md
 └── local/foo/SKILL.md             # skill id: local/foo
 ```
 
 - Tool metadata only under `.skm/`. Top-level store names must not be `.skm` or start with `.`.
-- **`skm import`** writes meta (`source_type` `local` / `local-bundle`, `transfer` `copy`/`move`).
+- **`skm pack import`** writes meta (`source_type` `local` / `local-bundle`, `transfer` `copy`/`move`) and a local pack registry entry for trees.
 - **`refresh_store_index`** (scan/sync) adopts skills without meta: create-if-missing only, `source_type = "store"`, `transfer = "adopted"`. Never overwrites import meta.
 
 Meta owner for nested id `local/foo` → `local` (`store::meta_owner_id`). `has_skill_meta` accepts per-skill or bundle-level meta.
@@ -95,6 +98,17 @@ Store path resolution: `--store` → `SKM_STORE` → app config → `~/.skill-st
 
 **Agents** (see [SPEC.md](SPEC.md#agent-adapters)): `generic`, `claude-code`, `cursor`, `gemini-cli`, `copilot-cli`.
 
+### Command layers
+
+Same split as [SPEC.md — Command layers](SPEC.md#command-layers) and grouped root help:
+
+| Layer | CLI surface | Module entry |
+|-------|-------------|--------------|
+| **Store** | `pack`, `profile`, `skill`, `ls`, `scan`, `search`, `doctor` | `cli/pack.rs`, `cli/profile.rs`, … — no `select_command_setup` |
+| **Project** | `init`, `sync`, `status`, `use-profiles`, `add-profile`, `remove-profile`, `use-agents`, `add-agent`, `remove-agent`, `destroy` | `select_command_setup` (requires `./.skm.toml` unless `--user`) |
+
+Removed top-level commands (`import`, `repo`, `update`, legacy `add`) — use `skm pack …` instead.
+
 ---
 
 ## Placement naming
@@ -121,22 +135,23 @@ main.rs  →  lib::run(Cli)  →  cli/<command>.rs handlers
 ### Module layers
 
 ```
-cli/          Command handlers, clap (cli/mod.rs), JSON (cli/output.rs)
+cli/          Command handlers, clap (cli/mod.rs), JSON (cli/output.rs); `pack` subcommands in cli/pack.rs
 setup.rs      Setup file selection, active profile writes
 store/        StorePaths, discovery, profiles, extends graph, pool import, disabled, validate
-store/remote/ Git remotes: url, discover, git, registry, link, register, unregister, pin, meta, update, skills_sh
+store/packs/  Pack registry, rename, remove (local + remote)
+store/remote/ Git remotes: url, discover, git, registry, link, register, pin, meta, update, skills_sh
 resolver/     Pure profile → SkillPlacement
-sync/         reconcile(), symlink walk/apply (sync/links.rs), managed local exclude, pull_remotes pre-phase
+sync/         reconcile(), symlink walk/apply (sync/links.rs), managed local exclude
 doctor/       Read-only checks → Issue list
 db/           SQLite index; refresh_store_index = adopt + rebuild
 adapters/     AgentAdapter trait, agent pickers
 tui/          Reusable full-screen widgets (MultiSelect)
-config/       App config + SetupFile / ProfileFile / RepoRegistration types
+config/       App config + SetupFile / ProfileFile / PackRegistration types
 util/         SKILL.md discovery, hashing, validation
 progress.rs   stderr steps and warnings (`step`, `warn`); colored +/- on TTY
 ```
 
-**Git remotes.** `store/remote/register.rs` orchestrates `repo add`; `update.rs` / `sync` call `pull_remotes` then `refresh_library_symlinks` before `reconcile()`. `reconcile()` remains the only agent symlink mutator. `skills_sh.rs` fetches the skills.sh leaderboard (API + HTML fallback) for `repo browse`. Tests: `tests/remote.rs`, unit tests under `store/remote/`.
+**Git remotes.** `store/remote/register.rs` orchestrates `pack add`; `store/remote/update.rs` implements `pack pull` (library symlinks + meta, no agent wiring). **`reconcile()`** remains the only agent symlink mutator — it does not call `pull_remotes`. Pull vs reconcile matrix: [SPEC.md — Pull and symlink refresh](SPEC.md#pull-and-symlink-refresh). `skills_sh.rs` fetches the skills.sh leaderboard for `pack browse`. Tests: `tests/remote.rs`, `tests/pack.rs`, `tests/command_isolation.rs`, unit tests under `store/remote/` and `store/packs/`.
 
 ### Interactive TUI (`src/tui/`)
 
@@ -233,8 +248,9 @@ makes that limit load-bearing rather than cosmetic.
    This happens before link mutations, so failure cannot leave a new link unignored. Never writes
    a `.gitignore` in the tree
 8. `remove_dangling_store_symlinks` → `clean_target` → `prune_empty_skill_dirs` → `apply_placements` (skips foreign occupants; does not fail reconcile)
+9. `store::remote::record_all_remote_skill_syncs` — bump per-skill `synced_at` for remote library skills (metadata only; no git pull)
 
-Human output uses `src/color.rs` (`--color`, `NO_COLOR`, `CLICOLOR`). JSON output is never colored.
+Human output uses `src/color.rs` (`--color`, `NO_COLOR`, `CLICOLOR`). JSON output is never colored. `init_logging` sets `RUST_LOG=skill_manager=…` only when `RUST_LOG` is unset.
 
 **Platform:** symlinks are Unix-only today (`#[cfg(unix)]` in `apply_placements`). Non-Unix returns a usage error.
 
@@ -243,6 +259,7 @@ Human output uses `src/color.rs` (`--color`, `NO_COLOR`, `CLICOLOR`). JSON outpu
 | Type | Module | Role |
 |------|--------|------|
 | `StorePaths` | `store` | All paths under `$STORE` |
+| `PackRegistration` | `config` | Pack registry record (`kind`, `url`, `checkout`, …) |
 | `SelectedSetup` | `setup` | Loaded `.skm.toml` + project/user level |
 | `ProfileFile` | `config` | `[[skill]]` entries |
 | `SkillPlacement` | `resolver` | `store_id`, flat `name`, canonical `source` |
@@ -281,7 +298,7 @@ With `--json`, failures emit one JSON envelope on stderr (`error.code`, `error.m
 | Level | Location | Notes |
 |-------|----------|-------|
 | Unit | `#[cfg(test)]` in modules | resolver, profiles, discovery, adapters |
-| Integration | `tests/*.rs` (`common/` helpers) | `assert_cmd`; isolate with temp `HOME` + `SKM_STORE` |
+| Integration | `tests/*.rs` (`common/` helpers) | `assert_cmd`; isolate with temp `HOME` + `SKM_STORE`; `tests/command_isolation.rs` for store/project boundaries |
 
 ```bash
 cargo test
@@ -353,9 +370,10 @@ Two invariants worth keeping when touching `sync/exclude.rs`:
 | 0.3.2 | Shipped | Project commands require `./.skm.toml` unless `--user`; grouped root help |
 | 0.3.3 | Shipped | Multi-active profiles; `use-profiles` / `use-agents` + add/remove commands |
 | 0.4.0 | Shipped | Search, validate, repo-qualified imports, install/update scripts |
-| 0.5.0 | Shipped | Git remotes: `repo add`, `repo ls`, `update`, pull-before-`sync` |
+| 0.5.0 | Shipped | Git remotes: `repo add`, `repo ls`, `update`; pull-before-`sync` (removed in unreleased pack CLI) |
 | 0.5.1 | Shipped | `repo rm` / `pin` / `browse`, `import github:…`, GitLab URLs, per-skill sync meta |
 | 0.6.0 | Shipped | Drop legacy setup config shims (`agent`, string `active`, `codex` alias) |
+| 0.7.0 | Shipped | Pack CLI (`skm pack …`), `.skm/packs/` registry, default `pack import` copy, `sync` without pull |
 | Later | — | Windows binary, Tier 2 agents, `freeze`, variants, skill groups |
 
 ---
@@ -363,10 +381,12 @@ Two invariants worth keeping when touching `sync/exclude.rs`:
 ## Settled decisions
 
 - Unified `skm init` (no `init store` subcommands)
+- **`skm pack`** namespace for store collections (`import`, `add`, `pull`, …); no top-level `import` / `repo` / `update`
+- **`skm pack import`** copies by default; `--move` removes the source
 - One setup file may list several target agents (`placement.agents`)
 - Symlink-only placements (no copy-mode ledger yet)
 - Store-owned links are ignored by default via a managed block in **`.git/info/exclude`** (local, not committed). Never edit project `.gitignore` or `<skills-dir>/.gitignore`. Never `*`. Never `git rm --cached`
 - Nested skill discovery at any depth; skip walking inside valid skill dirs when scanning for orphans
 - `use-profiles` replaces `skm use`; writes active profile only after reconcile succeeds
 - Index is disposable — always rebuildable from store + meta on disk
-- Git remotes: library symlinks into `.skm/remotes/`; pull before reconcile (unless `--no-pull`); no tokens in store files
+- Git remotes: library symlinks into `.skm/remotes/`; update checkouts with `skm pack pull` (store); wire agents with `sync` / profile commands (project); no tokens in store files

@@ -35,8 +35,9 @@ pub fn pull_remotes(store: &StorePaths, options: PullOptions) -> Result<(), SkmE
     for reg in repos {
         if options.dry_run {
             progress::step(format!(
-                "(dry-run) would pull remote `{}` from {}",
-                reg.name, reg.url
+                "(dry-run) would pull pack `{}` from {}",
+                reg.name,
+                reg.url.as_deref().unwrap_or("unknown")
             ));
             continue;
         }
@@ -87,7 +88,7 @@ pub fn refresh_repo_after_pull(
         None => {
             refresh_library_symlinks(store, &reg.name, &[])?;
             let mut updated = reg;
-            updated.commit = commit.to_string();
+            updated.commit = Some(commit.to_string());
             updated.updated_at = Utc::now().to_rfc3339();
             updated.last_pull_error = None;
             write_repo(store, &updated)?;
@@ -103,18 +104,21 @@ pub fn refresh_repo_after_pull(
         source_type: "remote".to_string(),
         path: checkout_abs.to_string_lossy().into_owned(),
         hash: hash_directory(&checkout)?,
-        imported_at: reg.cloned_at.clone(),
+        imported_at: reg
+            .cloned_at
+            .clone()
+            .unwrap_or_else(|| reg.updated_at.clone()),
         transfer: "clone".to_string(),
         repo_name: Some(reg.name.clone()),
-        remote_url: Some(reg.url.clone()),
+        remote_url: reg.url.clone(),
         commit: Some(commit.to_string()),
         synced_at: None,
     };
     write_meta(store, &reg.name, &toml::to_string_pretty(&meta)?)?;
 
     let mut updated = reg;
-    updated.commit = commit.to_string();
-    updated.skills_root = skills_root.segment;
+    updated.commit = Some(commit.to_string());
+    updated.skills_root = Some(skills_root.segment);
     updated.updated_at = Utc::now().to_rfc3339();
     updated.last_pull_error = None;
     write_repo(store, &updated)?;

@@ -70,7 +70,7 @@ fn doctor_json_reports_link_conflict() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -113,7 +113,7 @@ fn doctor_reports_link_conflict() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -222,7 +222,7 @@ fn doctor_reports_index_stale() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -249,7 +249,7 @@ fn doctor_reports_broken_link() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -317,7 +317,7 @@ fn doctor_json_reports_link_extra() {
     init_project(home.path(), store.path());
     for name in ["docx", "git"] {
         with_env(home.path(), store.path())
-            .args(["import", src.path().join(name).to_str().unwrap(), "--copy"])
+            .args(["pack", "import", src.path().join(name).to_str().unwrap(), "--copy"])
             .assert()
             .success();
     }
@@ -456,10 +456,10 @@ fn doctor_reports_missing_remote_checkout() {
     let store = TempDir::new().unwrap();
     init_project(home.path(), store.path());
 
-    fs::create_dir_all(store.path().join(".skm/repos")).unwrap();
+    fs::create_dir_all(store.path().join(".skm/packs")).unwrap();
     fs::write(
-        store.path().join(".skm/repos/missing.toml"),
-        "version = 1\nname = \"missing\"\nurl = \"https://github.com/example/missing.git\"\n\
+        store.path().join(".skm/packs/missing.toml"),
+        "version = 1\nname = \"missing\"\nkind = \"remote\"\nurl = \"https://github.com/example/missing.git\"\n\
          checkout = \"remotes/missing\"\ncommit = \"abc\"\nskills_root = \"skills\"\n\
          cloned_at = \"2026-09-07T00:00:00Z\"\nupdated_at = \"2026-09-07T00:00:00Z\"\n",
     )

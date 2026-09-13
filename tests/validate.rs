@@ -86,7 +86,7 @@ fn import_warns_on_invalid_frontmatter_by_default() {
 
     let skill = src.path().join("demo");
     with_env(home.path(), store.path())
-        .args(["import", "--copy"])
+        .args(["pack", "import", "--copy"])
         .arg(&skill)
         .assert()
         .success()
@@ -110,7 +110,7 @@ fn import_fails_on_name_directory_mismatch_by_default() {
     init_project(home.path(), store.path());
 
     with_env(home.path(), store.path())
-        .args(["import", "--copy"])
+        .args(["pack", "import", "--copy"])
         .arg(&skill)
         .assert()
         .failure()
@@ -128,7 +128,7 @@ fn import_strict_fails_on_invalid_frontmatter() {
 
     let skill = src.path().join("demo");
     with_env(home.path(), store.path())
-        .args(["import", "--copy", "--strict"])
+        .args(["pack", "import", "--copy", "--strict"])
         .arg(&skill)
         .assert()
         .failure()
@@ -145,7 +145,7 @@ fn sync_strict_fails_on_invalid_store_skill() {
     init_project(home.path(), store.path());
     let skill = src.path().join("demo");
     with_env(home.path(), store.path())
-        .args(["import", "--copy"])
+        .args(["pack", "import", "--copy"])
         .arg(&skill)
         .assert()
         .success();

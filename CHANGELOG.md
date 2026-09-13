@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0](https://github.com/isaryx/skill-manager/releases/tag/v0.7.0) - 2026-09-14
+
+### Removed (breaking)
+
+- **`skm import`**, **`skm repo`**, and **`skm update`** — use **`skm pack`** instead (`pack import`, `pack add`, `pack pull`, `pack pin`, `pack browse`, `pack ls`, `pack show`, `pack rename`, `pack rm`).
+- **`skm sync --no-pull`** — `sync` never pulls remote packs. Run **`skm pack pull`** first when upstream skills may have changed.
+- **`.skm/repos/<name>.toml`** — remote and local collections register in **`.skm/packs/<name>.toml`** (`kind = local|remote`).
+- **`remote.referenced_by_profiles` error code** — use **`pack.referenced_by_profiles`** when `--json` reports a pack removal blocked by profiles.
+
+### Added
+
+- **`skm pack`** — one namespace for local imports and remote git collections.
+- **Local pack imports** — importing a skill tree creates a pack named after the source directory; **`--pack`** overrides. **`--as`** names a single skill only (not a tree).
+
+### Changed
+
+- **`skm pack import`** — copies into the store by default; pass **`--move`** to remove the original (**`--copy`** stays explicit).
+- **`skm pack import github:…`** — no longer registers remotes; use **`skm pack add`** instead.
+- **`skm pack add`** — **`--pack`** sets the library prefix (replaces **`repo add --name`**).
+- **`skm sync`**, **`add-profile`**, **`remove-profile`**, and **`use-profiles`** — reconcile agent symlinks only; they do not run **`git pull`**. Update remotes with **`skm pack pull`**, then sync or change profiles.
+- **Remote checkout path** — **`.skm/remotes/<owner>/<repo>/`** for GitHub URLs (stable fallbacks for other hosts).
+- **`RUST_LOG`** — if already set in the environment, **`skm`** no longer overwrites it when enabling **`--verbose`**.
+
+### Fixed
+
+- **`pack ls --json`** — library link errors fail the command instead of reporting **`skill_count: 0`**.
+- **`pack pull`** and **`pack pin`** — reject local pack names with a clear usage error.
+
 ## [0.6.0](https://github.com/isaryx/skill-manager/releases/tag/v0.6.0) - 2026-09-07
 
 ### Removed (breaking)

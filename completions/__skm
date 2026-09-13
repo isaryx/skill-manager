@@ -19,8 +19,8 @@ __skm() {
 '--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help (see more with '\''--help'\'')]' \
 '--help[Print help (see more with '\''--help'\'')]' \
 '-V[Print version]' \
@@ -47,28 +47,10 @@ copilot-cli\:"Copilot CLI (.github/skills; ~/.copilot/skills with --user)"))' \
 '--accept-existing-skills[Proceed when the agent skills directory already has entries (non-interactive)]' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help (see more with '\''--help'\'')]' \
 '--help[Print help (see more with '\''--help'\'')]' \
-&& ret=0
-;;
-(import)
-_arguments "${_arguments_options[@]}" : \
-'--as=[Name to use in the store]:AS_NAME:_default' \
-'--repo=[Register under a remote repo name (e.g. \`agent-skills/deploy\`)]:REPO:_default' \
-'--store=[Store root directory (env\: SKM_STORE)]:STORE:_files' \
-'--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
-'(--move)--copy[Copy the skill into the store (keeps the original)]' \
-'(--copy)--move[Move the skill into the store (removes the original)]' \
-'--strict[Fail when SKILL.md frontmatter is invalid (default\: warn)]' \
-'-v[Enable verbose logging on stderr]' \
-'--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
-'-h[Print help]' \
-'--help[Print help]' \
-':dir -- Path to the skill directory:_files' \
 && ret=0
 ;;
 (profile)
@@ -77,8 +59,8 @@ _arguments "${_arguments_options[@]}" : \
 '--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ":: :_skm__subcmd__profile_commands" \
@@ -97,8 +79,8 @@ _arguments "${_arguments_options[@]}" : \
 '--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':name -- Profile name:_default' \
@@ -110,8 +92,8 @@ _arguments "${_arguments_options[@]}" : \
 '--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help (see more with '\''--help'\'')]' \
 '--help[Print help (see more with '\''--help'\'')]' \
 ':name -- Profile name:_default' \
@@ -123,8 +105,8 @@ _arguments "${_arguments_options[@]}" : \
 '--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -138,8 +120,8 @@ _arguments "${_arguments_options[@]}" : \
 '--user[Use user-level config when checking which profile is active]' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help (see more with '\''--help'\'')]' \
 '--help[Print help (see more with '\''--help'\'')]' \
 ':name -- Profile name:_default' \
@@ -151,8 +133,8 @@ _arguments "${_arguments_options[@]}" : \
 '--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':name -- Profile name:_default' \
@@ -208,8 +190,8 @@ _arguments "${_arguments_options[@]}" : \
 '--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ":: :_skm__subcmd__skill_commands" \
@@ -228,8 +210,8 @@ _arguments "${_arguments_options[@]}" : \
 '--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -240,8 +222,8 @@ _arguments "${_arguments_options[@]}" : \
 '--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -253,8 +235,8 @@ _arguments "${_arguments_options[@]}" : \
 '--force[Remove without confirmation (required when stdin is not a TTY)]' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help (see more with '\''--help'\'')]' \
 '--help[Print help (see more with '\''--help'\'')]' \
 ':id -- Store skill ID to remove:_default' \
@@ -266,8 +248,8 @@ _arguments "${_arguments_options[@]}" : \
 '--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help (see more with '\''--help'\'')]' \
 '--help[Print help (see more with '\''--help'\'')]' \
 ':path -- Skill directory or SKILL.md file:_files' \
@@ -321,8 +303,8 @@ _arguments "${_arguments_options[@]}" : \
 '--user[Use \`~/.skm.toml\` even when \`./.skm.toml\` exists]' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help (see more with '\''--help'\'')]' \
 '--help[Print help (see more with '\''--help'\'')]' \
 && ret=0
@@ -335,8 +317,8 @@ _arguments "${_arguments_options[@]}" : \
 '--user[Use \`~/.skm.toml\` even when \`./.skm.toml\` exists]' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':profile -- Profile name:_default' \
@@ -350,8 +332,8 @@ _arguments "${_arguments_options[@]}" : \
 '--user[Use \`~/.skm.toml\` even when \`./.skm.toml\` exists]' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':profile -- Profile name:_default' \
@@ -365,8 +347,8 @@ _arguments "${_arguments_options[@]}" : \
 '--user[Use \`~/.skm.toml\` even when \`./.skm.toml\` exists]' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help (see more with '\''--help'\'')]' \
 '--help[Print help (see more with '\''--help'\'')]' \
 && ret=0
@@ -379,8 +361,8 @@ _arguments "${_arguments_options[@]}" : \
 '--user[Use \`~/.skm.toml\` even when \`./.skm.toml\` exists]' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help (see more with '\''--help'\'')]' \
 '--help[Print help (see more with '\''--help'\'')]' \
 ':agent -- Target agent:((claude-code\:"Claude Code (.claude/skills)"
@@ -398,8 +380,8 @@ _arguments "${_arguments_options[@]}" : \
 '--user[Use \`~/.skm.toml\` even when \`./.skm.toml\` exists]' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help (see more with '\''--help'\'')]' \
 '--help[Print help (see more with '\''--help'\'')]' \
 ':agent -- Target agent:((claude-code\:"Claude Code (.claude/skills)"
@@ -416,8 +398,8 @@ _arguments "${_arguments_options[@]}" : \
 '--force[Destroy without confirmation (required when stdin is not a TTY)]' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help (see more with '\''--help'\'')]' \
 '--help[Print help (see more with '\''--help'\'')]' \
 && ret=0
@@ -428,12 +410,11 @@ _arguments "${_arguments_options[@]}" : \
 '--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
 '-u[Use \`~/.skm.toml\` even when \`./.skm.toml\` exists]' \
 '--user[Use \`~/.skm.toml\` even when \`./.skm.toml\` exists]' \
-'--no-pull[Skip pulling registered remote repositories before reconcile]' \
 '--strict[Fail when SKILL.md frontmatter is invalid (default\: warn)]' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -446,8 +427,8 @@ _arguments "${_arguments_options[@]}" : \
 '--user[Use \`~/.skm.toml\` even when \`./.skm.toml\` exists]' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help (see more with '\''--help'\'')]' \
 '--help[Print help (see more with '\''--help'\'')]' \
 && ret=0
@@ -462,8 +443,8 @@ _arguments "${_arguments_options[@]}" : \
 '(-p --profile)--skill[List skills only (same as \`skm skill ls\`)]' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -474,8 +455,8 @@ _arguments "${_arguments_options[@]}" : \
 '--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -486,8 +467,8 @@ _arguments "${_arguments_options[@]}" : \
 '--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 '*::query -- Terms to find in the skill ID or description:_default' \
@@ -501,72 +482,77 @@ _arguments "${_arguments_options[@]}" : \
 '--user[Use \`~/.skm.toml\` even when \`./.skm.toml\` exists]' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
 ;;
-(repo)
+(pack)
 _arguments "${_arguments_options[@]}" : \
 '--store=[Store root directory (env\: SKM_STORE)]:STORE:_files' \
 '--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
-":: :_skm__subcmd__repo_commands" \
-"*::: :->repo" \
+":: :_skm__subcmd__pack_commands" \
+"*::: :->pack" \
 && ret=0
 
     case $state in
-    (repo)
+    (pack)
         words=($line[1] "${words[@]}")
         (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:skm-repo-command-$line[1]:"
+        curcontext="${curcontext%:*:*}:skm-pack-command-$line[1]:"
         case $line[1] in
-            (add)
+            (import)
 _arguments "${_arguments_options[@]}" : \
-'--name=[Registry and library prefix (default\: derived from URL)]:NAME:_default' \
+'--as=[Name to use in the store (single-skill imports only; skill trees use \`--pack\`)]:AS_NAME:_default' \
+'--pack=[Pack name for a local collection]:PACK:_default' \
+'--store=[Store root directory (env\: SKM_STORE)]:STORE:_files' \
+'--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
+'(--move)--copy[Copy the skill into the store (default; keeps the original)]' \
+'(--copy)--move[Move the skill into the store (removes the original)]' \
+'--strict[Fail when SKILL.md frontmatter is invalid (default\: warn)]' \
+'-v[Enable verbose logging on stderr]' \
+'--verbose[Enable verbose logging on stderr]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':dir -- Path to the skill directory or tree:_files' \
+&& ret=0
+;;
+(add)
+_arguments "${_arguments_options[@]}" : \
+'--pack=[Library pack name and skill-id prefix (default\: repo basename)]:PACK:_default' \
 '--pin=[Branch, tag, or commit to check out (default\: repository default branch)]:PIN:_default' \
 '--store=[Store root directory (env\: SKM_STORE)]:STORE:_files' \
 '--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
 '--strict[Fail when SKILL.md frontmatter is invalid (default\: warn)]' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':ref -- Repository reference (`owner/repo`, URL, or path):_default' \
 && ret=0
 ;;
-(ls)
+(pull)
 _arguments "${_arguments_options[@]}" : \
 '--store=[Store root directory (env\: SKM_STORE)]:STORE:_files' \
 '--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
-&& ret=0
-;;
-(rm)
-_arguments "${_arguments_options[@]}" : \
-'--store=[Store root directory (env\: SKM_STORE)]:STORE:_files' \
-'--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
-'--force[Remove even when profiles reference skills under this repo]' \
-'-v[Enable verbose logging on stderr]' \
-'--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
-'-h[Print help]' \
-'--help[Print help]' \
-':name -- Registered repository name:_default' \
+'::name -- Pull only this remote pack:_default' \
 && ret=0
 ;;
 (pin)
@@ -576,11 +562,11 @@ _arguments "${_arguments_options[@]}" : \
 '--clear[Stop pinning; track the repository default branch on pull]' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':name -- Registered repository name:_default' \
+':name -- Remote pack name:_default' \
 '::ref -- Branch, tag, or commit:_default' \
 && ret=0
 ;;
@@ -591,15 +577,68 @@ _arguments "${_arguments_options[@]}" : \
 '--strict[Fail when SKILL.md frontmatter is invalid (default\: warn)]' \
 '-v[Enable verbose logging on stderr]' \
 '--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
 ;;
+(ls)
+_arguments "${_arguments_options[@]}" : \
+'--store=[Store root directory (env\: SKM_STORE)]:STORE:_files' \
+'--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
+'-v[Enable verbose logging on stderr]' \
+'--verbose[Enable verbose logging on stderr]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(show)
+_arguments "${_arguments_options[@]}" : \
+'--store=[Store root directory (env\: SKM_STORE)]:STORE:_files' \
+'--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
+'-v[Enable verbose logging on stderr]' \
+'--verbose[Enable verbose logging on stderr]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':name -- Pack name:_default' \
+&& ret=0
+;;
+(rename)
+_arguments "${_arguments_options[@]}" : \
+'--store=[Store root directory (env\: SKM_STORE)]:STORE:_files' \
+'--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
+'-v[Enable verbose logging on stderr]' \
+'--verbose[Enable verbose logging on stderr]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':old_name -- Current pack name:_default' \
+':new_name -- New pack name:_default' \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+'--store=[Store root directory (env\: SKM_STORE)]:STORE:_files' \
+'--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
+'--force[Remove even when profiles reference skills under this pack]' \
+'-v[Enable verbose logging on stderr]' \
+'--verbose[Enable verbose logging on stderr]' \
+'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`pack ls\` only); failures emit a JSON error envelope on stderr]' \
+'--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':name -- Pack name:_default' \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
-":: :_skm__subcmd__repo__subcmd__help_commands" \
+":: :_skm__subcmd__pack__subcmd__help_commands" \
 "*::: :->help" \
 && ret=0
 
@@ -607,17 +646,17 @@ _arguments "${_arguments_options[@]}" : \
     (help)
         words=($line[1] "${words[@]}")
         (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:skm-repo-help-command-$line[1]:"
+        curcontext="${curcontext%:*:*}:skm-pack-help-command-$line[1]:"
         case $line[1] in
-            (add)
+            (import)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(ls)
+(add)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(rm)
+(pull)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -629,6 +668,22 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(ls)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(show)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rename)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -640,19 +695,6 @@ esac
         esac
     ;;
 esac
-;;
-(update)
-_arguments "${_arguments_options[@]}" : \
-'--store=[Store root directory (env\: SKM_STORE)]:STORE:_files' \
-'--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
-'-v[Enable verbose logging on stderr]' \
-'--verbose[Enable verbose logging on stderr]' \
-'--json[Emit machine-readable JSON on stdout (\`status\`, \`ls\`, \`search\`, \`skill ls\`, \`skill validate\`, \`doctor\`, \`repo ls\` only)]' \
-'--dry-run[Preview changes without writing (\`sync\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
-'-h[Print help]' \
-'--help[Print help]' \
-'::name -- Pull only this registered repository:_default' \
-&& ret=0
 ;;
 (help)
 _arguments "${_arguments_options[@]}" : \
@@ -667,10 +709,6 @@ _arguments "${_arguments_options[@]}" : \
         curcontext="${curcontext%:*:*}:skm-help-command-$line[1]:"
         case $line[1] in
             (init)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
-;;
-(import)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -794,27 +832,27 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(repo)
+(pack)
 _arguments "${_arguments_options[@]}" : \
-":: :_skm__subcmd__help__subcmd__repo_commands" \
-"*::: :->repo" \
+":: :_skm__subcmd__help__subcmd__pack_commands" \
+"*::: :->pack" \
 && ret=0
 
     case $state in
-    (repo)
+    (pack)
         words=($line[1] "${words[@]}")
         (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:skm-help-repo-command-$line[1]:"
+        curcontext="${curcontext%:*:*}:skm-help-pack-command-$line[1]:"
         case $line[1] in
-            (add)
+            (import)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(ls)
+(add)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
-(rm)
+(pull)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -826,13 +864,25 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(ls)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(show)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rename)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
         esac
     ;;
 esac
-;;
-(update)
-_arguments "${_arguments_options[@]}" : \
-&& ret=0
 ;;
 (help)
 _arguments "${_arguments_options[@]}" : \
@@ -851,7 +901,6 @@ esac
 __skm_commands() {
     local commands; commands=(
 'init:Set up the skill store and project config (\`.skm.toml\`)' \
-'import:Import a skill directory into the store (or \`github\:owner/repo\` to register a remote)' \
 'profile:Create and manage profiles' \
 'skill:Manage skills in the store' \
 'use-profiles:Choose active profiles and sync skill links (interactive)' \
@@ -867,8 +916,7 @@ __skm_commands() {
 'scan:Refresh the on-disk skill index' \
 'search:Search indexed skill IDs and descriptions' \
 'doctor:Read-only health report for the store, profiles, and skill links' \
-'repo:Manage remote skill repositories (GitHub, GitLab, and other git hosts)' \
-'update:Pull registered remote repositories (no agent symlink changes)' \
+'pack:Manage skill packs (local and remote collections)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands '_skm commands' commands "$@"
@@ -897,7 +945,6 @@ _skm__subcmd__doctor_commands() {
 _skm__subcmd__help_commands() {
     local commands; commands=(
 'init:Set up the skill store and project config (\`.skm.toml\`)' \
-'import:Import a skill directory into the store (or \`github\:owner/repo\` to register a remote)' \
 'profile:Create and manage profiles' \
 'skill:Manage skills in the store' \
 'use-profiles:Choose active profiles and sync skill links (interactive)' \
@@ -913,8 +960,7 @@ _skm__subcmd__help_commands() {
 'scan:Refresh the on-disk skill index' \
 'search:Search indexed skill IDs and descriptions' \
 'doctor:Read-only health report for the store, profiles, and skill links' \
-'repo:Manage remote skill repositories (GitHub, GitLab, and other git hosts)' \
-'update:Pull registered remote repositories (no agent symlink changes)' \
+'pack:Manage skill packs (local and remote collections)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'skm help commands' commands "$@"
@@ -944,11 +990,6 @@ _skm__subcmd__help__subcmd__help_commands() {
     local commands; commands=()
     _describe -t commands 'skm help help commands' commands "$@"
 }
-(( $+functions[_skm__subcmd__help__subcmd__import_commands] )) ||
-_skm__subcmd__help__subcmd__import_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm help import commands' commands "$@"
-}
 (( $+functions[_skm__subcmd__help__subcmd__init_commands] )) ||
 _skm__subcmd__help__subcmd__init_commands() {
     local commands; commands=()
@@ -958,6 +999,66 @@ _skm__subcmd__help__subcmd__init_commands() {
 _skm__subcmd__help__subcmd__ls_commands() {
     local commands; commands=()
     _describe -t commands 'skm help ls commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__help__subcmd__pack_commands] )) ||
+_skm__subcmd__help__subcmd__pack_commands() {
+    local commands; commands=(
+'import:Copy or move local skills into the store' \
+'add:Clone and register a git repository as a remote pack' \
+'pull:Pull remote packs and refresh library symlinks (no agent symlink changes)' \
+'pin:Pin a remote pack to a branch, tag, or commit (or show/clear the pin)' \
+'browse:Browse the skills.sh leaderboard and register selected repositories' \
+'ls:List registered packs (local and remote)' \
+'show:Show pack details and linked skills' \
+'rename:Rename a pack (updates library paths and profile skill ids)' \
+'rm:Remove a pack from the store' \
+    )
+    _describe -t commands 'skm help pack commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__help__subcmd__pack__subcmd__add_commands] )) ||
+_skm__subcmd__help__subcmd__pack__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm help pack add commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__help__subcmd__pack__subcmd__browse_commands] )) ||
+_skm__subcmd__help__subcmd__pack__subcmd__browse_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm help pack browse commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__help__subcmd__pack__subcmd__import_commands] )) ||
+_skm__subcmd__help__subcmd__pack__subcmd__import_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm help pack import commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__help__subcmd__pack__subcmd__ls_commands] )) ||
+_skm__subcmd__help__subcmd__pack__subcmd__ls_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm help pack ls commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__help__subcmd__pack__subcmd__pin_commands] )) ||
+_skm__subcmd__help__subcmd__pack__subcmd__pin_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm help pack pin commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__help__subcmd__pack__subcmd__pull_commands] )) ||
+_skm__subcmd__help__subcmd__pack__subcmd__pull_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm help pack pull commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__help__subcmd__pack__subcmd__rename_commands] )) ||
+_skm__subcmd__help__subcmd__pack__subcmd__rename_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm help pack rename commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__help__subcmd__pack__subcmd__rm_commands] )) ||
+_skm__subcmd__help__subcmd__pack__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm help pack rm commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__help__subcmd__pack__subcmd__show_commands] )) ||
+_skm__subcmd__help__subcmd__pack__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm help pack show commands' commands "$@"
 }
 (( $+functions[_skm__subcmd__help__subcmd__profile_commands] )) ||
 _skm__subcmd__help__subcmd__profile_commands() {
@@ -1004,42 +1105,6 @@ _skm__subcmd__help__subcmd__remove-agent_commands() {
 _skm__subcmd__help__subcmd__remove-profile_commands() {
     local commands; commands=()
     _describe -t commands 'skm help remove-profile commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__help__subcmd__repo_commands] )) ||
-_skm__subcmd__help__subcmd__repo_commands() {
-    local commands; commands=(
-'add:Clone and register a git repository as a skill source' \
-'ls:List registered remote repositories' \
-'rm:Remove a registered remote repository from the store' \
-'pin:Pin a remote to a branch, tag, or commit (or show/clear the pin)' \
-'browse:Browse the skills.sh leaderboard and register selected repositories' \
-    )
-    _describe -t commands 'skm help repo commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__help__subcmd__repo__subcmd__add_commands] )) ||
-_skm__subcmd__help__subcmd__repo__subcmd__add_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm help repo add commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__help__subcmd__repo__subcmd__browse_commands] )) ||
-_skm__subcmd__help__subcmd__repo__subcmd__browse_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm help repo browse commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__help__subcmd__repo__subcmd__ls_commands] )) ||
-_skm__subcmd__help__subcmd__repo__subcmd__ls_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm help repo ls commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__help__subcmd__repo__subcmd__pin_commands] )) ||
-_skm__subcmd__help__subcmd__repo__subcmd__pin_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm help repo pin commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__help__subcmd__repo__subcmd__rm_commands] )) ||
-_skm__subcmd__help__subcmd__repo__subcmd__rm_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm help repo rm commands' commands "$@"
 }
 (( $+functions[_skm__subcmd__help__subcmd__scan_commands] )) ||
 _skm__subcmd__help__subcmd__scan_commands() {
@@ -1091,11 +1156,6 @@ _skm__subcmd__help__subcmd__sync_commands() {
     local commands; commands=()
     _describe -t commands 'skm help sync commands' commands "$@"
 }
-(( $+functions[_skm__subcmd__help__subcmd__update_commands] )) ||
-_skm__subcmd__help__subcmd__update_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm help update commands' commands "$@"
-}
 (( $+functions[_skm__subcmd__help__subcmd__use-agents_commands] )) ||
 _skm__subcmd__help__subcmd__use-agents_commands() {
     local commands; commands=()
@@ -1106,11 +1166,6 @@ _skm__subcmd__help__subcmd__use-profiles_commands() {
     local commands; commands=()
     _describe -t commands 'skm help use-profiles commands' commands "$@"
 }
-(( $+functions[_skm__subcmd__import_commands] )) ||
-_skm__subcmd__import_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm import commands' commands "$@"
-}
 (( $+functions[_skm__subcmd__init_commands] )) ||
 _skm__subcmd__init_commands() {
     local commands; commands=()
@@ -1120,6 +1175,133 @@ _skm__subcmd__init_commands() {
 _skm__subcmd__ls_commands() {
     local commands; commands=()
     _describe -t commands 'skm ls commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack_commands] )) ||
+_skm__subcmd__pack_commands() {
+    local commands; commands=(
+'import:Copy or move local skills into the store' \
+'add:Clone and register a git repository as a remote pack' \
+'pull:Pull remote packs and refresh library symlinks (no agent symlink changes)' \
+'pin:Pin a remote pack to a branch, tag, or commit (or show/clear the pin)' \
+'browse:Browse the skills.sh leaderboard and register selected repositories' \
+'ls:List registered packs (local and remote)' \
+'show:Show pack details and linked skills' \
+'rename:Rename a pack (updates library paths and profile skill ids)' \
+'rm:Remove a pack from the store' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'skm pack commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__add_commands] )) ||
+_skm__subcmd__pack__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack add commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__browse_commands] )) ||
+_skm__subcmd__pack__subcmd__browse_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack browse commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__help_commands] )) ||
+_skm__subcmd__pack__subcmd__help_commands() {
+    local commands; commands=(
+'import:Copy or move local skills into the store' \
+'add:Clone and register a git repository as a remote pack' \
+'pull:Pull remote packs and refresh library symlinks (no agent symlink changes)' \
+'pin:Pin a remote pack to a branch, tag, or commit (or show/clear the pin)' \
+'browse:Browse the skills.sh leaderboard and register selected repositories' \
+'ls:List registered packs (local and remote)' \
+'show:Show pack details and linked skills' \
+'rename:Rename a pack (updates library paths and profile skill ids)' \
+'rm:Remove a pack from the store' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'skm pack help commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__help__subcmd__add_commands] )) ||
+_skm__subcmd__pack__subcmd__help__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack help add commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__help__subcmd__browse_commands] )) ||
+_skm__subcmd__pack__subcmd__help__subcmd__browse_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack help browse commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__help__subcmd__help_commands] )) ||
+_skm__subcmd__pack__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack help help commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__help__subcmd__import_commands] )) ||
+_skm__subcmd__pack__subcmd__help__subcmd__import_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack help import commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__help__subcmd__ls_commands] )) ||
+_skm__subcmd__pack__subcmd__help__subcmd__ls_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack help ls commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__help__subcmd__pin_commands] )) ||
+_skm__subcmd__pack__subcmd__help__subcmd__pin_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack help pin commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__help__subcmd__pull_commands] )) ||
+_skm__subcmd__pack__subcmd__help__subcmd__pull_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack help pull commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__help__subcmd__rename_commands] )) ||
+_skm__subcmd__pack__subcmd__help__subcmd__rename_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack help rename commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__help__subcmd__rm_commands] )) ||
+_skm__subcmd__pack__subcmd__help__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack help rm commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__help__subcmd__show_commands] )) ||
+_skm__subcmd__pack__subcmd__help__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack help show commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__import_commands] )) ||
+_skm__subcmd__pack__subcmd__import_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack import commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__ls_commands] )) ||
+_skm__subcmd__pack__subcmd__ls_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack ls commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__pin_commands] )) ||
+_skm__subcmd__pack__subcmd__pin_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack pin commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__pull_commands] )) ||
+_skm__subcmd__pack__subcmd__pull_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack pull commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__rename_commands] )) ||
+_skm__subcmd__pack__subcmd__rename_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack rename commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__rm_commands] )) ||
+_skm__subcmd__pack__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack rm commands' commands "$@"
+}
+(( $+functions[_skm__subcmd__pack__subcmd__show_commands] )) ||
+_skm__subcmd__pack__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'skm pack show commands' commands "$@"
 }
 (( $+functions[_skm__subcmd__profile_commands] )) ||
 _skm__subcmd__profile_commands() {
@@ -1210,85 +1392,6 @@ _skm__subcmd__remove-profile_commands() {
     local commands; commands=()
     _describe -t commands 'skm remove-profile commands' commands "$@"
 }
-(( $+functions[_skm__subcmd__repo_commands] )) ||
-_skm__subcmd__repo_commands() {
-    local commands; commands=(
-'add:Clone and register a git repository as a skill source' \
-'ls:List registered remote repositories' \
-'rm:Remove a registered remote repository from the store' \
-'pin:Pin a remote to a branch, tag, or commit (or show/clear the pin)' \
-'browse:Browse the skills.sh leaderboard and register selected repositories' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'skm repo commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__repo__subcmd__add_commands] )) ||
-_skm__subcmd__repo__subcmd__add_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm repo add commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__repo__subcmd__browse_commands] )) ||
-_skm__subcmd__repo__subcmd__browse_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm repo browse commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__repo__subcmd__help_commands] )) ||
-_skm__subcmd__repo__subcmd__help_commands() {
-    local commands; commands=(
-'add:Clone and register a git repository as a skill source' \
-'ls:List registered remote repositories' \
-'rm:Remove a registered remote repository from the store' \
-'pin:Pin a remote to a branch, tag, or commit (or show/clear the pin)' \
-'browse:Browse the skills.sh leaderboard and register selected repositories' \
-'help:Print this message or the help of the given subcommand(s)' \
-    )
-    _describe -t commands 'skm repo help commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__repo__subcmd__help__subcmd__add_commands] )) ||
-_skm__subcmd__repo__subcmd__help__subcmd__add_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm repo help add commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__repo__subcmd__help__subcmd__browse_commands] )) ||
-_skm__subcmd__repo__subcmd__help__subcmd__browse_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm repo help browse commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__repo__subcmd__help__subcmd__help_commands] )) ||
-_skm__subcmd__repo__subcmd__help__subcmd__help_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm repo help help commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__repo__subcmd__help__subcmd__ls_commands] )) ||
-_skm__subcmd__repo__subcmd__help__subcmd__ls_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm repo help ls commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__repo__subcmd__help__subcmd__pin_commands] )) ||
-_skm__subcmd__repo__subcmd__help__subcmd__pin_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm repo help pin commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__repo__subcmd__help__subcmd__rm_commands] )) ||
-_skm__subcmd__repo__subcmd__help__subcmd__rm_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm repo help rm commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__repo__subcmd__ls_commands] )) ||
-_skm__subcmd__repo__subcmd__ls_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm repo ls commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__repo__subcmd__pin_commands] )) ||
-_skm__subcmd__repo__subcmd__pin_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm repo pin commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__repo__subcmd__rm_commands] )) ||
-_skm__subcmd__repo__subcmd__rm_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm repo rm commands' commands "$@"
-}
 (( $+functions[_skm__subcmd__scan_commands] )) ||
 _skm__subcmd__scan_commands() {
     local commands; commands=()
@@ -1375,11 +1478,6 @@ _skm__subcmd__status_commands() {
 _skm__subcmd__sync_commands() {
     local commands; commands=()
     _describe -t commands 'skm sync commands' commands "$@"
-}
-(( $+functions[_skm__subcmd__update_commands] )) ||
-_skm__subcmd__update_commands() {
-    local commands; commands=()
-    _describe -t commands 'skm update commands' commands "$@"
 }
 (( $+functions[_skm__subcmd__use-agents_commands] )) ||
 _skm__subcmd__use-agents_commands() {

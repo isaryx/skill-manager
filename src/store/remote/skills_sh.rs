@@ -241,11 +241,11 @@ pub fn format_installs(installs: u64) -> String {
 
 /// Collect `owner/repo` keys for already registered GitHub remotes.
 pub fn registered_github_owner_repos(
-    repos: &[crate::config::RepoRegistration],
+    repos: &[crate::config::PackRegistration],
 ) -> std::collections::HashSet<String> {
     repos
         .iter()
-        .filter_map(|reg| github_owner_repo(&reg.url))
+        .filter_map(|reg| reg.url.as_deref().and_then(github_owner_repo))
         .collect()
 }
 
@@ -328,18 +328,22 @@ mod tests {
 
     #[test]
     fn registered_github_owner_repos_from_urls() {
-        use crate::config::RepoRegistration;
-        let repos = vec![RepoRegistration {
-            version: 1,
+        use crate::config::{PackKind, PackRegistration, PACK_VERSION};
+        let repos = vec![PackRegistration {
+            version: PACK_VERSION,
             name: "myskills".into(),
-            url: "https://github.com/jverhoeks/myskills.git".into(),
-            checkout: "remotes/myskills".into(),
-            commit: "abc".into(),
-            skills_root: "skills".into(),
-            cloned_at: "".into(),
-            updated_at: "".into(),
+            kind: PackKind::Remote,
+            updated_at: String::new(),
+            url: Some("https://github.com/jverhoeks/myskills.git".into()),
+            checkout: Some("remotes/jverhoeks/myskills".into()),
+            commit: Some("abc".into()),
+            skills_root: Some("skills".into()),
+            cloned_at: Some(String::new()),
             last_pull_error: None,
             pin: None,
+            source_path: None,
+            transfer: None,
+            imported_at: None,
         }];
         let keys = registered_github_owner_repos(&repos);
         assert!(keys.contains("jverhoeks/myskills"));

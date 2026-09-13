@@ -134,7 +134,7 @@ fn init_force_preserves_active_profile() {
     init_project(home.path(), store.path());
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -350,7 +350,7 @@ fn setup_agents_preserves_active_profile() {
     init_project(home.path(), store.path());
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("demo").to_str().unwrap(),
             "--copy",
         ])
@@ -382,7 +382,7 @@ fn setup_agents_does_not_persist_on_sync_failure() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -417,7 +417,7 @@ fn setup_agents_cleans_up_old_agent_symlinks() {
     init_project(home.path(), store.path());
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -498,7 +498,7 @@ fn generic_agent_places_into_agents_skills() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -545,7 +545,7 @@ fn copilot_cli_places_symlinks_under_github_skills() {
 
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -575,7 +575,7 @@ fn gemini_cli_places_symlinks_under_gemini_skills() {
         .success();
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])

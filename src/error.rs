@@ -104,7 +104,7 @@ pub enum SkmError {
     )]
     NoExtendCandidates,
 
-    #[error("skill library is empty; import skills with `skm import`")]
+    #[error("skill library is empty; import skills with `skm pack import`")]
     EmptyPool,
 
     #[error("interactive mode requires a TTY; pass --agent <agent> and/or --store <path>")]
@@ -155,10 +155,13 @@ pub enum SkmError {
     #[error("remote repo not found: {0}")]
     RepoNotFound(String),
 
+    #[error("pack not found: {0}")]
+    PackNotFound(String),
+
     #[error(
-        "remote repo `{name}` is referenced by profiles: {profiles}; pass --force to remove anyway"
+        "pack `{name}` is referenced by profiles: {profiles}; pass --force to remove anyway"
     )]
-    RepoReferencedByProfiles { name: String, profiles: String },
+    PackReferencedByProfiles { name: String, profiles: String },
 
     #[error("library link for `{id}` is occupied: {path}")]
     LibraryLinkOccupied { id: String, path: PathBuf },
@@ -214,7 +217,8 @@ impl SkmError {
             | SkmError::InvalidSkillId(_)
             | SkmError::RepoAlreadyRegistered(_)
             | SkmError::RepoUrlAlreadyRegistered { .. }
-            | SkmError::RepoReferencedByProfiles { .. }
+            | SkmError::PackNotFound(_)
+            | SkmError::PackReferencedByProfiles { .. }
             | SkmError::SelfExtend(_)
             | SkmError::DuplicateExtend(_)
             | SkmError::ExtendCycle(_)
@@ -276,7 +280,8 @@ impl SkmError {
             SkmError::RepoAlreadyRegistered(_) => "remote.already_registered",
             SkmError::RepoUrlAlreadyRegistered { .. } => "remote.url_registered",
             SkmError::RepoNotFound(_) => "remote.not_found",
-            SkmError::RepoReferencedByProfiles { .. } => "remote.referenced_by_profiles",
+            SkmError::PackNotFound(_) => "pack.not_found",
+            SkmError::PackReferencedByProfiles { .. } => "pack.referenced_by_profiles",
             SkmError::LibraryLinkOccupied { .. } => "remote.link_occupied",
             SkmError::SkillsShFetchFailed { .. } => "remote.skills_sh_fetch_failed",
             SkmError::Usage(_) => "usage.invalid",

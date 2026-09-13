@@ -95,8 +95,11 @@ fn walk_library_symlink_ids(
         let path = entry.path();
         let file_type = entry.file_type()?;
         if file_type.is_symlink() {
-            ids.push(id);
+            ids.push(id.clone());
         } else if file_type.is_dir() {
+            if is_skill_dir(&path) {
+                ids.push(id.clone());
+            }
             walk_library_symlink_ids(&path, &id, ids)?;
         }
     }
@@ -110,6 +113,11 @@ pub fn remove_repo_library_links(store: &StorePaths, repo_name: &str) -> Result<
         let link = store.skill_dir(&id);
         if link.is_symlink() {
             fs::remove_file(&link)?;
+            if let Some(parent) = link.parent() {
+                prune_empty_parents(&store.skill_dir(repo_name), parent);
+            }
+        } else if link.is_dir() {
+            fs::remove_dir_all(&link)?;
             if let Some(parent) = link.parent() {
                 prune_empty_parents(&store.skill_dir(repo_name), parent);
             }

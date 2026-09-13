@@ -52,7 +52,7 @@ fn create_fixture_repo() -> TempDir {
 }
 
 fn remote_checkout_dir(store: &std::path::Path, alias: &str) -> std::path::PathBuf {
-    let registry = store.join(".skm/repos").join(format!("{alias}.toml"));
+    let registry = store.join(".skm/packs").join(format!("{alias}.toml"));
     let content = fs::read_to_string(registry).unwrap();
     for line in content.lines() {
         if let Some(rest) = line.strip_prefix("checkout = ") {
@@ -64,7 +64,7 @@ fn remote_checkout_dir(store: &std::path::Path, alias: &str) -> std::path::PathB
 }
 
 #[test]
-fn repo_add_clones_local_path_and_lists_skills() {
+fn pack_add_clones_local_path_and_lists_skills() {
     if !git_available() {
         return;
     }
@@ -77,10 +77,9 @@ fn repo_add_clones_local_path_and_lists_skills() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
         ])
         .assert()
@@ -103,7 +102,7 @@ fn repo_add_clones_local_path_and_lists_skills() {
 }
 
 #[test]
-fn repo_add_reports_already_registered_for_same_url() {
+fn pack_add_reports_already_registered_for_same_url() {
     if !git_available() {
         return;
     }
@@ -115,10 +114,9 @@ fn repo_add_reports_already_registered_for_same_url() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
         ])
         .assert()
@@ -126,20 +124,19 @@ fn repo_add_reports_already_registered_for_same_url() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
         ])
         .assert()
         .success()
-        .stderr(predicate::str::contains("already registered as `fixture`"))
+        .stderr(predicate::str::contains("already registered as pack `fixture`"))
         .stdout(predicate::str::contains("fixture/deploy"));
 }
 
 #[test]
-fn repo_add_reports_existing_alias_when_url_already_registered() {
+fn pack_add_reports_existing_alias_when_url_already_registered() {
     if !git_available() {
         return;
     }
@@ -151,10 +148,9 @@ fn repo_add_reports_existing_alias_when_url_already_registered() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture-a",
         ])
         .assert()
@@ -162,19 +158,18 @@ fn repo_add_reports_existing_alias_when_url_already_registered() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture-b",
         ])
         .assert()
         .success()
-        .stderr(predicate::str::contains("already registered as `fixture-a`"));
+        .stderr(predicate::str::contains("already registered as pack `fixture-a`"));
 }
 
 #[test]
-fn add_profile_pulls_before_wiring_new_remote_skill() {
+fn add_profile_wires_remote_skill_after_pack_pull() {
     if !git_available() {
         return;
     }
@@ -186,10 +181,9 @@ fn add_profile_pulls_before_wiring_new_remote_skill() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
         ])
         .assert()
@@ -201,6 +195,10 @@ fn add_profile_pulls_before_wiring_new_remote_skill() {
 
     write_profile(store.path(), "scan-only", &["fixture/scan"]);
     with_env(home.path(), store.path())
+        .args(["pack", "pull", "fixture"])
+        .assert()
+        .success();
+    with_env(home.path(), store.path())
         .args(["add-profile", "scan-only"])
         .assert()
         .success();
@@ -210,7 +208,7 @@ fn add_profile_pulls_before_wiring_new_remote_skill() {
 }
 
 #[test]
-fn update_removes_library_symlink_when_skill_deleted_upstream() {
+fn pack_pull_removes_library_symlink_when_skill_deleted_upstream() {
     if !git_available() {
         return;
     }
@@ -222,10 +220,9 @@ fn update_removes_library_symlink_when_skill_deleted_upstream() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
         ])
         .assert()
@@ -236,7 +233,7 @@ fn update_removes_library_symlink_when_skill_deleted_upstream() {
     git(fixture.path(), &["commit", "-m", "remove lint", "--quiet"]);
 
     with_env(home.path(), store.path())
-        .args(["update"])
+        .args(["pack", "pull"])
         .assert()
         .success();
 
@@ -248,7 +245,7 @@ fn update_removes_library_symlink_when_skill_deleted_upstream() {
 }
 
 #[test]
-fn update_removes_stale_library_symlink_when_checkout_skill_deleted_locally() {
+fn pack_pull_removes_stale_library_symlink_when_checkout_skill_deleted_locally() {
     if !git_available() {
         return;
     }
@@ -260,10 +257,9 @@ fn update_removes_stale_library_symlink_when_checkout_skill_deleted_locally() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
         ])
         .assert()
@@ -272,7 +268,7 @@ fn update_removes_stale_library_symlink_when_checkout_skill_deleted_locally() {
     fs::remove_dir_all(remote_checkout_dir(store.path(), "fixture").join("skills/lint")).unwrap();
 
     with_env(home.path(), store.path())
-        .args(["update"])
+        .args(["pack", "pull"])
         .assert()
         .success();
 
@@ -281,7 +277,7 @@ fn update_removes_stale_library_symlink_when_checkout_skill_deleted_locally() {
 }
 
 #[test]
-fn repo_ls_json_lists_registered_repo() {
+fn pack_ls_json_lists_registered_remote() {
     if !git_available() {
         return;
     }
@@ -293,17 +289,16 @@ fn repo_ls_json_lists_registered_repo() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
         ])
         .assert()
         .success();
 
     with_env(home.path(), store.path())
-        .args(["repo", "ls", "--json"])
+        .args(["pack", "ls", "--json"])
         .assert()
         .success()
         .stdout(predicate::str::contains("\"name\": \"fixture\""))
@@ -323,10 +318,9 @@ fn profile_and_sync_wire_remote_skills() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
         ])
         .assert()
@@ -350,7 +344,7 @@ fn profile_and_sync_wire_remote_skills() {
 }
 
 #[test]
-fn update_pulls_new_upstream_skill() {
+fn pack_pull_fetches_new_upstream_skill() {
     if !git_available() {
         return;
     }
@@ -362,10 +356,9 @@ fn update_pulls_new_upstream_skill() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
         ])
         .assert()
@@ -376,7 +369,7 @@ fn update_pulls_new_upstream_skill() {
     git(fixture.path(), &["commit", "-m", "add scan", "--quiet"]);
 
     with_env(home.path(), store.path())
-        .args(["update"])
+        .args(["pack", "pull"])
         .assert()
         .success();
 
@@ -388,7 +381,7 @@ fn update_pulls_new_upstream_skill() {
 }
 
 #[test]
-fn repo_rm_removes_checkout_and_library_symlinks() {
+fn pack_rm_removes_checkout_and_library_symlinks() {
     if !git_available() {
         return;
     }
@@ -400,10 +393,9 @@ fn repo_rm_removes_checkout_and_library_symlinks() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
         ])
         .assert()
@@ -412,17 +404,17 @@ fn repo_rm_removes_checkout_and_library_symlinks() {
     let checkout = remote_checkout_dir(store.path(), "fixture");
 
     with_env(home.path(), store.path())
-        .args(["repo", "rm", "fixture", "--force"])
+        .args(["pack", "rm", "fixture", "--force"])
         .assert()
         .success();
 
     assert!(!store.path().join("fixture/deploy").exists());
     assert!(!checkout.exists());
-    assert!(!store.path().join(".skm/repos/fixture.toml").exists());
+    assert!(!store.path().join(".skm/packs/fixture.toml").exists());
 }
 
 #[test]
-fn repo_rm_refuses_when_profile_references_skills() {
+fn pack_rm_refuses_when_profile_references_skills() {
     if !git_available() {
         return;
     }
@@ -434,10 +426,9 @@ fn repo_rm_refuses_when_profile_references_skills() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
         ])
         .assert()
@@ -445,14 +436,14 @@ fn repo_rm_refuses_when_profile_references_skills() {
 
     write_profile(store.path(), "work", &["fixture/deploy"]);
     with_env(home.path(), store.path())
-        .args(["repo", "rm", "fixture"])
+        .args(["pack", "rm", "fixture"])
         .assert()
         .failure()
         .stderr(predicate::str::contains("referenced by profiles"));
 }
 
 #[test]
-fn repo_rm_force_removes_profile_refs() {
+fn pack_rm_force_removes_profile_refs() {
     if !git_available() {
         return;
     }
@@ -464,10 +455,9 @@ fn repo_rm_force_removes_profile_refs() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
         ])
         .assert()
@@ -475,7 +465,7 @@ fn repo_rm_force_removes_profile_refs() {
 
     write_profile(store.path(), "work", &["fixture/deploy"]);
     with_env(home.path(), store.path())
-        .args(["repo", "rm", "fixture", "--force"])
+        .args(["pack", "rm", "fixture", "--force"])
         .assert()
         .success()
         .stderr(predicate::str::contains("updated profiles: work"));
@@ -490,33 +480,25 @@ fn repo_rm_force_removes_profile_refs() {
 }
 
 #[test]
-fn import_github_rejects_copy_flag() {
+fn import_github_rejects_local_import_path() {
     let home = TempDir::new().unwrap();
     let store = TempDir::new().unwrap();
     init_store(home.path(), store.path());
 
-    with_env(home.path(), store.path())
-        .args(["import", "github:owner/repo", "--copy"])
-        .assert()
-        .failure()
-        .stderr(predicate::str::contains("omit --copy"));
+    for args in [
+        &["pack", "import", "github:owner/repo", "--copy"][..],
+        &["pack", "import", "github:owner/repo", "--copy", "--as", "alias"][..],
+    ] {
+        with_env(home.path(), store.path())
+            .args(args)
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("pack add"));
+    }
 }
 
 #[test]
-fn import_github_rejects_as_flag() {
-    let home = TempDir::new().unwrap();
-    let store = TempDir::new().unwrap();
-    init_store(home.path(), store.path());
-
-    with_env(home.path(), store.path())
-        .args(["import", "github:owner/repo", "--as", "alias"])
-        .assert()
-        .failure()
-        .stderr(predicate::str::contains("omit --as"));
-}
-
-#[test]
-fn sync_no_pull_skips_git_pull() {
+fn sync_does_not_git_pull() {
     if !git_available() {
         return;
     }
@@ -528,10 +510,9 @@ fn sync_no_pull_skips_git_pull() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
         ])
         .assert()
@@ -551,7 +532,7 @@ fn sync_no_pull_skips_git_pull() {
     );
 
     with_env(home.path(), store.path())
-        .args(["sync", "--no-pull"])
+        .args(["sync"])
         .assert()
         .success();
 
@@ -563,7 +544,7 @@ fn sync_no_pull_skips_git_pull() {
 }
 
 #[test]
-fn repo_add_with_pin_checks_out_ref() {
+fn pack_add_with_pin_checks_out_ref() {
     if !git_available() {
         return;
     }
@@ -581,10 +562,9 @@ fn repo_add_with_pin_checks_out_ref() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
             "--pin",
             "pinned",
@@ -594,14 +574,14 @@ fn repo_add_with_pin_checks_out_ref() {
         .stdout(predicate::str::contains("fixture/pinned-only"));
 
     with_env(home.path(), store.path())
-        .args(["repo", "pin", "fixture"])
+        .args(["pack", "pin", "fixture"])
         .assert()
         .success()
         .stdout(predicate::str::contains("pinned"));
 }
 
 #[test]
-fn repo_pin_clear_drops_branch_only_skills() {
+fn pack_pin_clear_drops_branch_only_skills() {
     if !git_available() {
         return;
     }
@@ -619,10 +599,9 @@ fn repo_pin_clear_drops_branch_only_skills() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
             "--pin",
             "pinned",
@@ -632,7 +611,7 @@ fn repo_pin_clear_drops_branch_only_skills() {
         .stdout(predicate::str::contains("fixture/pinned-only"));
 
     with_env(home.path(), store.path())
-        .args(["repo", "pin", "fixture", "--clear"])
+        .args(["pack", "pin", "fixture", "--clear"])
         .assert()
         .success();
 
@@ -645,7 +624,7 @@ fn repo_pin_clear_drops_branch_only_skills() {
 }
 
 #[test]
-fn repo_add_writes_per_skill_sync_meta() {
+fn pack_add_writes_per_skill_sync_meta() {
     if !git_available() {
         return;
     }
@@ -657,10 +636,9 @@ fn repo_add_writes_per_skill_sync_meta() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
         ])
         .assert()
@@ -691,10 +669,9 @@ fn doctor_reports_stale_remote_skill_after_checkout_changes() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
         ])
         .assert()
@@ -726,7 +703,7 @@ fn doctor_reports_stale_remote_skill_after_checkout_changes() {
         .stdout(predicate::str::contains("current_commit"));
 
     with_env(home.path(), store.path())
-        .args(["update", "fixture"])
+        .args(["pack", "pull", "fixture"])
         .assert()
         .success();
 
@@ -749,10 +726,9 @@ fn sync_updates_remote_skill_synced_at() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
         ])
         .assert()
@@ -770,7 +746,7 @@ fn sync_updates_remote_skill_synced_at() {
     fs::write(&meta_path, tampered).unwrap();
 
     with_env(home.path(), store.path())
-        .args(["sync", "--no-pull"])
+        .args(["sync"])
         .assert()
         .success();
 
@@ -783,7 +759,7 @@ fn sync_updates_remote_skill_synced_at() {
 }
 
 #[test]
-fn repo_rename_updates_library_ids_and_profiles() {
+fn pack_rename_updates_library_ids_and_profiles() {
     if !git_available() {
         return;
     }
@@ -795,10 +771,9 @@ fn repo_rename_updates_library_ids_and_profiles() {
 
     with_env(home.path(), store.path())
         .args([
-            "repo",
-            "add",
+            "pack", "add",
             fixture.path().to_str().unwrap(),
-            "--name",
+            "--pack",
             "fixture",
         ])
         .assert()
@@ -806,7 +781,7 @@ fn repo_rename_updates_library_ids_and_profiles() {
 
     write_profile(store.path(), "work", &["fixture/deploy"]);
     with_env(home.path(), store.path())
-        .args(["repo", "rename", "fixture", "renamed-fixture"])
+        .args(["pack", "rename", "fixture", "renamed-fixture"])
         .assert()
         .success();
 

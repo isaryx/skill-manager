@@ -11,14 +11,13 @@ pub mod import;
 pub mod init;
 pub mod ls;
 pub mod output;
+pub mod pack;
 pub mod profile;
-pub mod repo;
 pub mod scan;
 pub mod search;
 pub mod skill;
 pub mod status;
 pub mod sync;
-pub mod update;
 pub mod use_agents;
 pub mod use_cmd;
 
@@ -39,18 +38,18 @@ pub fn cli_command() -> clap::Command {
                   Cursor, or the generic Agent Skills layout).",
     after_help = "Examples:\n  \
                   skm init --agent claude-code,cursor\n  \
-                  skm import ./my-skill --copy && skm profile setup work && skm add-profile work\n\n\
+                  skm pack import ./my-skill && skm profile setup work && skm add-profile work\n\n\
                   Pass --help for the full workflow, automation flags, and exit codes.",
     after_long_help = "Examples:\n  \
                        skm init --agent claude-code\n  \
-                       skm import ./my-skill --copy\n  \
+                       skm pack import ./my-skill\n  \
                        skm profile setup work && skm add-profile work\n\n\
                        Project commands require `./.skm.toml` unless --user.\n\n\
                        Automation:\n  \
                        Select the store with SKM_STORE or --store.\n  \
                        --json works with `status`, `ls`, `search`, `skill ls`, `skill validate`, \
-                       and `doctor`; data goes to stdout, progress and errors to stderr.\n  \
-                       --dry-run works with `sync`, `add-profile`, `remove-profile`, `skill rm`, \
+                       `doctor`, and `pack ls`; data goes to stdout, progress and errors to stderr.\n  \
+                       --dry-run works with `sync`, `pack pull`, `add-profile`, `remove-profile`, `skill rm`, \
                        and `destroy`.\n  \
                        Exit codes: 0 success, 1 runtime or health failure, 2 usage or resolve \
                        conflict.\n  \
@@ -67,11 +66,11 @@ pub struct Cli {
     #[arg(long, global = true, env = "SKM_STORE")]
     pub store: Option<PathBuf>,
 
-    /// Emit machine-readable JSON on stdout (`status`, `ls`, `search`, `skill ls`, `skill validate`, `doctor`, `repo ls` only); failures emit a JSON error envelope on stderr
+    /// Emit machine-readable JSON on stdout (`status`, `ls`, `search`, `skill ls`, `skill validate`, `doctor`, `pack ls` only); failures emit a JSON error envelope on stderr
     #[arg(long, global = true)]
     pub json: bool,
 
-    /// Preview changes without writing (`sync`, `add-profile`, `remove-profile`, `skill rm`, `destroy` only)
+    /// Preview changes without writing (`sync`, `pack pull`, `add-profile`, `remove-profile`, `skill rm`, `destroy` only)
     #[arg(long, global = true)]
     pub dry_run: bool,
 
@@ -107,26 +106,6 @@ pub enum Commands {
         /// Proceed when the agent skills directory already has entries (non-interactive)
         #[arg(long = "accept-existing-skills")]
         accept_existing_skills: bool,
-    },
-    /// Import a skill directory into the store (or `github:owner/repo` to register a remote)
-    Import {
-        /// Path to the skill directory
-        dir: PathBuf,
-        /// Copy the skill into the store (keeps the original)
-        #[arg(long, conflicts_with = "move_")]
-        copy: bool,
-        /// Move the skill into the store (removes the original)
-        #[arg(long = "move", conflicts_with = "copy")]
-        move_: bool,
-        /// Name to use in the store
-        #[arg(long = "as", alias = "as-name")]
-        as_name: Option<String>,
-        /// Register under a remote repo name (e.g. `agent-skills/deploy`)
-        #[arg(long)]
-        repo: Option<String>,
-        /// Fail when SKILL.md frontmatter is invalid (default: warn)
-        #[arg(long)]
-        strict: bool,
     },
     /// Create and manage profiles
     Profile {
@@ -226,17 +205,14 @@ pub enum Commands {
     },
     /// Refresh skill links without changing the active profiles
     #[command(
-        after_help = "Requires `./.skm.toml` unless --user. Pulls registered remotes before \
-                      reconcile unless --no-pull. Warns on invalid SKILL.md frontmatter; pass \
-                      --strict to fail."
+        after_help = "Requires `./.skm.toml` unless --user. Reconciles agent symlinks only; run \
+                      `skm pack pull` first to update remote packs. Warns on invalid SKILL.md \
+                      frontmatter; pass --strict to fail."
     )]
     Sync {
         /// Use `~/.skm.toml` even when `./.skm.toml` exists
         #[arg(short = 'u', long)]
         user: bool,
-        /// Skip pulling registered remote repositories before reconcile
-        #[arg(long = "no-pull")]
-        no_pull: bool,
         /// Fail when SKILL.md frontmatter is invalid (default: warn)
         #[arg(long)]
         strict: bool,
@@ -280,32 +256,50 @@ pub enum Commands {
         #[arg(short = 'u', long)]
         user: bool,
     },
-    /// Manage remote skill repositories (GitHub, GitLab, and other git hosts)
-    Repo {
+    /// Manage skill packs (local and remote collections)
+    Pack {
         #[command(subcommand)]
-        action: RepoAction,
-    },
-    /// Pull registered remote repositories (no agent symlink changes)
-    #[command(after_help = "Supports --dry-run to preview pulls without running git.")]
-    Update {
-        /// Pull only this registered repository
-        name: Option<String>,
+        action: PackAction,
     },
 }
 
 #[derive(Subcommand, Debug)]
-pub enum RepoAction {
-    /// Clone and register a git repository as a skill source
+pub enum PackAction {
+    /// Copy or move local skills into the store
     #[command(
-        after_help = "Accepts owner/repo shorthand (GitHub), HTTPS/SSH URLs (GitHub, GitLab, …), or a local path."
+        after_help = "Skill trees auto-create a pack named after the source directory; use \
+                      `--pack` to override. `--as` names a single skill only."
+    )]
+    Import {
+        /// Path to the skill directory or tree
+        dir: PathBuf,
+        /// Copy the skill into the store (default; keeps the original)
+        #[arg(long, conflicts_with = "move_")]
+        copy: bool,
+        /// Move the skill into the store (removes the original)
+        #[arg(long = "move", conflicts_with = "copy")]
+        move_: bool,
+        /// Name to use in the store (single-skill imports only; skill trees use `--pack`)
+        #[arg(long = "as", alias = "as-name")]
+        as_name: Option<String>,
+        /// Pack name for a local collection
+        #[arg(long)]
+        pack: Option<String>,
+        /// Fail when SKILL.md frontmatter is invalid (default: warn)
+        #[arg(long)]
+        strict: bool,
+    },
+    /// Clone and register a git repository as a remote pack
+    #[command(
+        after_help = "Accepts owner/repo shorthand (GitHub), `github:owner/repo`, HTTPS/SSH URLs, or a local path."
     )]
     Add {
         /// Repository reference (`owner/repo`, URL, or path)
         #[arg(value_name = "REF")]
         r#ref: String,
-        /// Library alias and skill-id prefix (default: repo basename; prompts on clash)
+        /// Library pack name and skill-id prefix (default: repo basename)
         #[arg(long)]
-        name: Option<String>,
+        pack: Option<String>,
         /// Branch, tag, or commit to check out (default: repository default branch)
         #[arg(long)]
         pin: Option<String>,
@@ -313,27 +307,18 @@ pub enum RepoAction {
         #[arg(long)]
         strict: bool,
     },
-    /// List registered remote repositories
-    #[command(after_help = "Supports --json.")]
-    Ls,
-    /// Remove a registered remote repository from the store
-    #[command(
-        after_help = "Refuses when profiles reference skills under this repo unless --force. \
-                      Off-TTY removal requires --force."
-    )]
-    Rm {
-        /// Registered repository name
-        name: String,
-        /// Remove even when profiles reference skills under this repo
-        #[arg(long)]
-        force: bool,
+    /// Pull remote packs and refresh library symlinks (no agent symlink changes)
+    #[command(after_help = "Supports --dry-run to preview pulls without running git.")]
+    Pull {
+        /// Pull only this remote pack
+        name: Option<String>,
     },
-    /// Pin a remote to a branch, tag, or commit (or show/clear the pin)
+    /// Pin a remote pack to a branch, tag, or commit (or show/clear the pin)
     #[command(
         after_help = "With no REF: print the current pin. Use --clear to track the default branch again."
     )]
     Pin {
-        /// Registered repository name
+        /// Remote pack name
         name: String,
         /// Branch, tag, or commit
         #[arg(value_name = "REF")]
@@ -341,16 +326,6 @@ pub enum RepoAction {
         /// Stop pinning; track the repository default branch on pull
         #[arg(long)]
         clear: bool,
-    },
-    /// Rename a remote's library alias (skill id prefix)
-    #[command(
-        after_help = "Updates library symlinks, meta, and profile skill ids. The git checkout path is unchanged."
-    )]
-    Rename {
-        /// Current library alias
-        old_name: String,
-        /// New library alias
-        new_name: String,
     },
     /// Browse the skills.sh leaderboard and register selected repositories
     #[command(
@@ -361,6 +336,33 @@ pub enum RepoAction {
         /// Fail when SKILL.md frontmatter is invalid (default: warn)
         #[arg(long)]
         strict: bool,
+    },
+    /// List registered packs (local and remote)
+    #[command(after_help = "Supports --json.")]
+    Ls,
+    /// Show pack details and linked skills
+    Show {
+        /// Pack name
+        name: String,
+    },
+    /// Rename a pack (updates library paths and profile skill ids)
+    Rename {
+        /// Current pack name
+        old_name: String,
+        /// New pack name
+        new_name: String,
+    },
+    /// Remove a pack from the store
+    #[command(
+        after_help = "Refuses when profiles reference skills under this pack unless --force. \
+                      Off-TTY removal requires --force."
+    )]
+    Rm {
+        /// Pack name
+        name: String,
+        /// Remove even when profiles reference skills under this pack
+        #[arg(long)]
+        force: bool,
     },
 }
 

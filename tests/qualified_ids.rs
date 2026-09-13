@@ -18,10 +18,10 @@ fn write_store_skill(store: &std::path::Path, id: &str, leaf: &str) {
 fn import_repo_skill(home: &std::path::Path, store: &std::path::Path, repo: &str, src: &TempDir) {
     with_env(home, store)
         .args([
-            "import",
+            "pack", "import",
             src.path().join("deploy").to_str().unwrap(),
             "--copy",
-            "--repo",
+            "--pack",
             repo,
             "--as",
             "deploy",

@@ -410,7 +410,7 @@ fn local_exclude_covers_every_agent_directory() {
     write_skill(src.path(), "docx");
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -449,7 +449,7 @@ fn setup_agents_drops_the_removed_agent_from_local_exclude() {
     write_skill(src.path(), "docx");
     with_env(home.path(), store.path())
         .args([
-            "import",
+            "pack", "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])

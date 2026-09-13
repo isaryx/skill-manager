@@ -57,23 +57,116 @@ impl ProfileSection {
     }
 }
 
+pub const PACK_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PackKind {
+    Local,
+    Remote,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RepoRegistration {
+pub struct PackRegistration {
     pub version: u32,
     pub name: String,
-    pub url: String,
-    /// Relative to `.skm/` (e.g. `remotes/myskills`).
-    pub checkout: String,
-    pub commit: String,
-    /// Relative path within checkout; empty when the repo root is a single skill.
-    pub skills_root: String,
-    pub cloned_at: String,
+    pub kind: PackKind,
     pub updated_at: String,
+    /// Remote: clone URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Local: directory the pack was imported from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<String>,
+    /// Remote: relative to `.skm/` (e.g. `remotes/owner/repo`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkout: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// Remote: relative path within checkout; empty when the repo root is a single skill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills_root: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloned_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_pull_error: Option<String>,
-    /// Branch, tag, or commit to track instead of the default branch.
+    /// Remote: branch, tag, or commit to track instead of the default branch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin: Option<String>,
+    /// Local: copy or move.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transfer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported_at: Option<String>,
+}
+
+impl PackKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::Remote => "remote",
+        }
+    }
+}
+
+impl PackRegistration {
+    pub fn is_remote(&self) -> bool {
+        self.kind == PackKind::Remote
+    }
+
+    pub fn is_local(&self) -> bool {
+        self.kind == PackKind::Local
+    }
+
+    pub fn remote_url(&self) -> Result<&str, SkmError> {
+        self.url.as_deref().ok_or_else(|| {
+            SkmError::InvalidStore {
+                path: PathBuf::from(format!(".skm/packs/{}.toml", self.name)),
+                message: "remote pack missing url".into(),
+            }
+        })
+    }
+
+    pub fn checkout_rel(&self) -> Result<&str, SkmError> {
+        self.checkout.as_deref().ok_or_else(|| {
+            SkmError::InvalidStore {
+                path: PathBuf::from(format!(".skm/packs/{}.toml", self.name)),
+                message: "remote pack missing checkout".into(),
+            }
+        })
+    }
+
+    pub fn validate(&self, path: &Path) -> Result<(), SkmError> {
+        use crate::util::validate_store_entry_name;
+
+        validate_store_entry_name(&self.name)?;
+        match self.kind {
+            PackKind::Local => {
+                if self.url.is_some() {
+                    return Err(Self::invalid(path, "local pack must not have url"));
+                }
+                if self.checkout.is_some() {
+                    return Err(Self::invalid(path, "local pack must not have checkout"));
+                }
+            }
+            PackKind::Remote => {
+                if self.url.as_ref().is_none_or(|url| url.is_empty()) {
+                    return Err(Self::invalid(path, "remote pack missing url"));
+                }
+                if self.checkout.as_ref().is_none_or(|checkout| checkout.is_empty()) {
+                    return Err(Self::invalid(path, "remote pack missing checkout"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn invalid(path: &Path, message: impl Into<String>) -> SkmError {
+        SkmError::InvalidStore {
+            path: path.to_path_buf(),
+            message: message.into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -225,6 +318,8 @@ pub fn resolve_store_root(cli_store: Option<&Path>) -> Result<PathBuf, SkmError>
 
 #[cfg(test)]
 mod tests {
+    #![allow(unsafe_code)]
+
     use super::*;
     use std::sync::Mutex;
     use tempfile::TempDir;

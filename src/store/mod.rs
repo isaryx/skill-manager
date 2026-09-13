@@ -5,6 +5,7 @@ use crate::error::SkmError;
 use crate::util::{discover_all_skill_dirs, path_to_store_skill_id};
 
 pub mod extends;
+pub mod packs;
 pub mod pool;
 pub mod profiles;
 pub mod remote;
@@ -82,7 +83,7 @@ impl StorePaths {
 pub fn init_store_layout(store: &StorePaths) -> Result<(), SkmError> {
     fs::create_dir_all(store.profiles_dir())?;
     fs::create_dir_all(store.meta_dir())?;
-    fs::create_dir_all(store.skm_dir().join("repos"))?;
+    fs::create_dir_all(store.skm_dir().join("packs"))?;
     fs::create_dir_all(store.skm_dir().join("remotes"))?;
     let _ = crate::db::open_index(store)?;
     Ok(())

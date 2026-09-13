@@ -3,9 +3,10 @@ use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 
-use crate::config::SkillMeta;
+use crate::config::{PackKind, SkillMeta};
 use crate::db::rebuild_from_store;
 use crate::error::SkmError;
+use crate::store::packs::registry::{new_local_pack, read_pack, resolve_pack_name, write_pack};
 use crate::store::{discover_skill_ids, write_meta, StorePaths};
 use crate::util::{
     copy_dir_all, hash_directory, is_skill_dir, is_skill_tree, skill_id::qualify_skill_id,
@@ -23,7 +24,7 @@ pub fn add_skill(
     source: &Path,
     mode: TransferMode,
     as_name: Option<&str>,
-    repo: Option<&str>,
+    pack: Option<&str>,
 ) -> Result<String, SkmError> {
     store.ensure_initialized()?;
 
@@ -41,17 +42,29 @@ pub fn add_skill(
     };
 
     validate_store_entry_name(&name)?;
-    let store_id = match repo {
-        Some(repo_name) => qualify_skill_id(repo_name, &name)?,
-        None => name.clone(),
+    let source_path = fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf());
+
+    let pack_name = if let Some(requested) = pack {
+        Some(resolve_pack_name(
+            store,
+            PackKind::Local,
+            source_path.to_string_lossy().as_ref(),
+            requested,
+            Some(requested),
+        )?)
+    } else {
+        None
+    };
+
+    let store_id = match &pack_name {
+        Some(pack) => qualify_skill_id(pack, &name)?,
+        None => name,
     };
 
     let dest = store.skill_dir(&store_id);
     if dest.exists() {
         return Err(SkmError::DestinationExists(dest));
     }
-
-    let source_path = fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf());
 
     match mode {
         TransferMode::Copy => copy_dir_all(source, &dest)?,
@@ -64,19 +77,23 @@ pub fn add_skill(
         &source_path,
         &dest,
         mode,
-        repo,
+        pack_name.as_deref(),
     )?;
+
+    if let Some(pack) = &pack_name {
+        register_local_pack_if_missing(store, pack, &source_path, mode)?;
+    }
+
     rebuild_from_store(store)?;
     Ok(store_id)
 }
 
-/// Import a skill bundle as one tree under `$SKM_STORE/<name>/` (preserves parent + children).
+/// Import a skill bundle as one tree under `$SKM_STORE/<pack>/`.
 pub fn add_skill_tree(
     store: &StorePaths,
     source: &Path,
     mode: TransferMode,
-    as_name: Option<&str>,
-    repo: Option<&str>,
+    pack: Option<&str>,
 ) -> Result<Vec<String>, SkmError> {
     store.ensure_initialized()?;
 
@@ -84,47 +101,57 @@ pub fn add_skill_tree(
         return Err(SkmError::EmptySkillBundle(source.to_path_buf()));
     }
 
-    let name = match as_name {
-        Some(n) => n.to_string(),
-        None => source
-            .file_name()
-            .ok_or_else(|| SkmError::NotASkillDir(source.to_path_buf()))?
-            .to_string_lossy()
-            .into_owned(),
+    let default_name = source
+        .file_name()
+        .ok_or_else(|| SkmError::NotASkillDir(source.to_path_buf()))?
+        .to_string_lossy()
+        .into_owned();
+
+    validate_store_entry_name(&default_name)?;
+    let source_path = fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf());
+    let source_hint = source_path.to_string_lossy();
+    let pack_name = match pack {
+        Some(name) => resolve_pack_name(
+            store,
+            PackKind::Local,
+            &source_hint,
+            name,
+            Some(name),
+        )?,
+        None => resolve_pack_name(
+            store,
+            PackKind::Local,
+            &source_hint,
+            &default_name,
+            None,
+        )?,
     };
 
-    validate_store_entry_name(&name)?;
-    let bundle_id = match repo {
-        Some(repo_name) => qualify_skill_id(repo_name, &name)?,
-        None => name.clone(),
-    };
-
-    let dest = store.skill_dir(&bundle_id);
+    let dest = store.skill_dir(&pack_name);
     if dest.exists() {
         return Err(SkmError::DestinationExists(dest));
     }
-
-    let source_path = fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf());
 
     match mode {
         TransferMode::Copy => copy_dir_all(source, &dest)?,
         TransferMode::Move => fs::rename(source, &dest)?,
     }
 
-    let meta = import_meta(&source_path, &dest, mode, true, repo)?;
-    let meta_content = toml::to_string_pretty(&meta)?;
+    let meta = import_meta(&source_path, &dest, mode, true, Some(&pack_name))?;
     write_meta(
         store,
-        crate::store::meta_owner_id(&bundle_id),
-        &meta_content,
+        crate::store::meta_owner_id(&pack_name),
+        &toml::to_string_pretty(&meta)?,
     )?;
+
+    register_local_pack_if_missing(store, &pack_name, &source_path, mode)?;
 
     rebuild_from_store(store)?;
 
-    let prefix = format!("{bundle_id}/");
+    let prefix = format!("{pack_name}/");
     let skill_ids: Vec<String> = discover_skill_ids(store)?
         .into_iter()
-        .filter(|id| id == &bundle_id || id.starts_with(&prefix))
+        .filter(|id| id == &pack_name || id.starts_with(&prefix))
         .collect();
 
     if skill_ids.is_empty() {
@@ -134,12 +161,38 @@ pub fn add_skill_tree(
     Ok(skill_ids)
 }
 
+fn register_local_pack_if_missing(
+    store: &StorePaths,
+    pack_name: &str,
+    source_path: &Path,
+    mode: TransferMode,
+) -> Result<(), SkmError> {
+    let transfer = match mode {
+        TransferMode::Copy => "copy",
+        TransferMode::Move => "move",
+    };
+    if let Ok(mut reg) = read_pack(store, pack_name) {
+        if reg.is_local() {
+            reg.updated_at = Utc::now().to_rfc3339();
+            write_pack(store, &reg)?;
+        }
+        return Ok(());
+    }
+    let reg = new_local_pack(
+        pack_name,
+        source_path.to_string_lossy(),
+        transfer,
+        Utc::now().to_rfc3339(),
+    );
+    write_pack(store, &reg)
+}
+
 fn import_meta(
     source_path: &Path,
     dest: &Path,
     mode: TransferMode,
     bundle: bool,
-    repo: Option<&str>,
+    pack: Option<&str>,
 ) -> Result<SkillMeta, SkmError> {
     Ok(SkillMeta {
         source_type: if bundle {
@@ -155,7 +208,7 @@ fn import_meta(
             TransferMode::Move => "move",
         }
         .to_string(),
-        repo_name: repo.map(str::to_string),
+        repo_name: pack.map(str::to_string),
         remote_url: None,
         commit: None,
         synced_at: None,
@@ -168,9 +221,9 @@ fn write_skill_meta(
     source_path: &Path,
     dest: &Path,
     mode: TransferMode,
-    repo: Option<&str>,
+    pack: Option<&str>,
 ) -> Result<(), SkmError> {
-    let meta = import_meta(source_path, dest, mode, false, repo)?;
+    let meta = import_meta(source_path, dest, mode, false, pack)?;
     let meta_content = toml::to_string_pretty(&meta)?;
     write_meta(store, meta_id, &meta_content)
 }
@@ -264,6 +317,7 @@ mod tests {
     use super::*;
     use crate::error::SkmError;
     use crate::store::{init_store_layout, StorePaths};
+    use crate::store::packs::paths::pack_registry_file;
     use tempfile::TempDir;
 
     #[test]
@@ -278,13 +332,11 @@ mod tests {
         fs::write(src.join("SKILL.md"), "# parent").unwrap();
         fs::write(src.join("child/SKILL.md"), "# child").unwrap();
 
-        let ids = add_skill_tree(&store, &src, TransferMode::Copy, None, None).unwrap();
+        let ids = add_skill_tree(&store, &src, TransferMode::Copy, None).unwrap();
 
-        assert!(
-            ids.contains(&"parent".to_string()),
-            "expected the bundle root's own skill id to be reported alongside its nested child, got {ids:?}"
-        );
+        assert!(ids.contains(&"parent".to_string()));
         assert!(ids.contains(&"parent/child".to_string()));
+        assert!(pack_registry_file(&store, "parent").is_file());
     }
 
     #[test]
@@ -304,12 +356,12 @@ mod tests {
     }
 
     #[test]
-    fn repo_qualified_imports_coexist_for_same_leaf_name() {
+    fn pack_qualified_imports_coexist_for_same_leaf_name() {
         let store_tmp = TempDir::new().unwrap();
         let store = StorePaths::new(store_tmp.path().to_path_buf());
         init_store_layout(&store).unwrap();
 
-        for repo in ["agent-skills", "other-repo"] {
+        for pack in ["agent-skills", "other-repo"] {
             let src_tmp = TempDir::new().unwrap();
             let src = src_tmp.path().join("deploy");
             fs::create_dir_all(&src).unwrap();
@@ -319,8 +371,8 @@ mod tests {
             )
             .unwrap();
             let id =
-                add_skill(&store, &src, TransferMode::Copy, Some("deploy"), Some(repo)).unwrap();
-            assert_eq!(id, format!("{repo}/deploy"));
+                add_skill(&store, &src, TransferMode::Copy, Some("deploy"), Some(pack)).unwrap();
+            assert_eq!(id, format!("{pack}/deploy"));
         }
 
         let ids = discover_skill_ids(&store).unwrap();

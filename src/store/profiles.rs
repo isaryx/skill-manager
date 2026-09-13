@@ -275,7 +275,7 @@ pub fn remove_skills_from_profiles(
 }
 
 /// Profile names whose skill ids use `old_prefix` are rewritten to `new_prefix`.
-pub fn rename_repo_prefix_in_profiles(
+pub fn rename_pack_prefix_in_profiles(
     store: &StorePaths,
     old_prefix: &str,
     new_prefix: &str,
@@ -303,24 +303,39 @@ pub fn rename_repo_prefix_in_profiles(
     Ok(updated)
 }
 
-/// Profile names that reference any skill under a remote repo prefix.
-pub fn profiles_referencing_repo_prefix(
+pub fn rename_repo_prefix_in_profiles(
     store: &StorePaths,
-    repo_name: &str,
+    old_prefix: &str,
+    new_prefix: &str,
 ) -> Result<Vec<String>, SkmError> {
-    let prefix = format!("{repo_name}/");
+    rename_pack_prefix_in_profiles(store, old_prefix, new_prefix)
+}
+
+/// Profile names that reference any skill under a pack prefix.
+pub fn profiles_referencing_pack_prefix(
+    store: &StorePaths,
+    pack_name: &str,
+) -> Result<Vec<String>, SkmError> {
+    let prefix = format!("{pack_name}/");
     let mut names = Vec::new();
     for name in list_profiles(store)? {
         let profile = load_profile(store, &name)?;
         if profile
             .skill
             .iter()
-            .any(|entry| entry.id == repo_name || entry.id.starts_with(&prefix))
+            .any(|entry| entry.id == pack_name || entry.id.starts_with(&prefix))
         {
             names.push(name);
         }
     }
     Ok(names)
+}
+
+pub fn profiles_referencing_repo_prefix(
+    store: &StorePaths,
+    repo_name: &str,
+) -> Result<Vec<String>, SkmError> {
+    profiles_referencing_pack_prefix(store, repo_name)
 }
 
 /// Profile names that reference any of the given skill IDs.

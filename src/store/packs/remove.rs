@@ -6,28 +6,25 @@ use dialoguer::Confirm;
 use crate::db::rebuild_from_store;
 use crate::error::SkmError;
 use crate::progress;
+use crate::store::packs::registry::{delete_pack_registry, read_pack};
 use crate::store::profiles::{
-    load_profile, profiles_referencing_repo_prefix, remove_skills_from_profiles,
+    load_profile, profiles_referencing_pack_prefix, remove_skills_from_profiles,
 };
 use crate::store::remote::link::remove_repo_library_links;
 use crate::store::remote::meta::remove_remote_skill_meta;
-use crate::store::remote::paths::checkout_path_for_reg;
-use crate::store::remote::registry::{delete_repo_registry, read_repo};
+use crate::store::remote::paths::checkout_path;
 use crate::store::StorePaths;
 
-pub fn unregister_repo(
-    store: &StorePaths,
-    name: &str,
-    force: bool,
-) -> Result<Vec<String>, SkmError> {
+pub fn remove_pack(store: &StorePaths, name: &str, force: bool) -> Result<Vec<String>, SkmError> {
     store.ensure_initialized()?;
-    let reg = read_repo(store, name)?;
+    let pack = read_pack(store, name)?;
 
-    let refs = profiles_referencing_repo_prefix(store, name)?;
+    let refs = profiles_referencing_pack_prefix(store, name)?;
     if !refs.is_empty() && !force {
-        return Err(SkmError::RepoReferencedByProfiles {
+        let profiles = refs.join(", ");
+        return Err(SkmError::PackReferencedByProfiles {
             name: name.to_string(),
-            profiles: refs.join(", "),
+            profiles,
         });
     }
 
@@ -35,12 +32,16 @@ pub fn unregister_repo(
         if !io::stdin().is_terminal() {
             return Err(SkmError::RefuseNonInteractiveRm);
         }
+        let kind = if pack.is_remote() { "remote" } else { "local" };
         let mut message = format!(
-            "Remove remote repository `{name}` from the store? This deletes the checkout and library symlinks."
+            "Remove {kind} pack `{name}` from the store? This deletes its library entries."
         );
+        if pack.is_remote() {
+            message.push_str(" The git checkout is removed too.");
+        }
         if !refs.is_empty() {
             message.push_str(&format!(
-                "\nProfiles still reference skills under this repo: {}",
+                "\nProfiles still reference skills under this pack: {}",
                 refs.join(", ")
             ));
         }
@@ -55,11 +56,11 @@ pub fn unregister_repo(
         }
     }
 
-    progress::step(format!("removing remote repository `{name}`"));
+    progress::step(format!("removing pack `{name}`"));
 
     let mut updated_profiles = Vec::new();
     if force && !refs.is_empty() {
-        let skill_ids = repo_skill_ids_for_removal(store, name)?;
+        let skill_ids = pack_skill_ids_for_removal(store, name)?;
         updated_profiles = remove_skills_from_profiles(store, &skill_ids)?;
         if !updated_profiles.is_empty() {
             progress::step(format!("updated profiles: {}", updated_profiles.join(", ")));
@@ -74,25 +75,25 @@ pub fn unregister_repo(
         remove_remote_skill_meta(store, id)?;
     }
 
-    remove_repo_library_links(store, name)?;
-    remove_checkout(store, &reg)?;
-    remove_registry(store, name)?;
+    if pack.is_local() {
+        let pack_root = store.skill_dir(name);
+        if pack_root.is_dir() {
+            fs::remove_dir_all(&pack_root)?;
+        }
+    } else {
+        remove_repo_library_links(store, name)?;
+    }
+    if pack.is_remote() {
+        let checkout = checkout_path(store, pack.checkout_rel()?);
+        if checkout.exists() {
+            fs::remove_dir_all(&checkout)?;
+        }
+    }
     remove_bundle_meta(store, name)?;
+    delete_pack_registry(store, name)?;
 
     rebuild_from_store(store)?;
     Ok(updated_profiles)
-}
-
-fn remove_checkout(store: &StorePaths, reg: &crate::config::RepoRegistration) -> Result<(), SkmError> {
-    let checkout = checkout_path_for_reg(store, reg);
-    if checkout.exists() {
-        fs::remove_dir_all(&checkout)?;
-    }
-    Ok(())
-}
-
-fn remove_registry(store: &StorePaths, alias: &str) -> Result<(), SkmError> {
-    delete_repo_registry(store, alias)
 }
 
 fn remove_bundle_meta(store: &StorePaths, name: &str) -> Result<(), SkmError> {
@@ -103,10 +104,10 @@ fn remove_bundle_meta(store: &StorePaths, name: &str) -> Result<(), SkmError> {
     Ok(())
 }
 
-fn repo_skill_ids_for_removal(store: &StorePaths, name: &str) -> Result<Vec<String>, SkmError> {
+fn pack_skill_ids_for_removal(store: &StorePaths, name: &str) -> Result<Vec<String>, SkmError> {
     let prefix = format!("{name}/");
     let mut ids = Vec::new();
-    for profile in profiles_referencing_repo_prefix(store, name)? {
+    for profile in profiles_referencing_pack_prefix(store, name)? {
         for entry in load_profile(store, &profile)?.skill {
             if (entry.id == name || entry.id.starts_with(&prefix)) && !ids.contains(&entry.id) {
                 ids.push(entry.id);

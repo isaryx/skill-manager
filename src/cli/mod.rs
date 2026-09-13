@@ -303,7 +303,7 @@ pub enum RepoAction {
         /// Repository reference (`owner/repo`, URL, or path)
         #[arg(value_name = "REF")]
         r#ref: String,
-        /// Registry and library prefix (default: derived from URL)
+        /// Library alias and skill-id prefix (default: repo basename; prompts on clash)
         #[arg(long)]
         name: Option<String>,
         /// Branch, tag, or commit to check out (default: repository default branch)
@@ -341,6 +341,16 @@ pub enum RepoAction {
         /// Stop pinning; track the repository default branch on pull
         #[arg(long)]
         clear: bool,
+    },
+    /// Rename a remote's library alias (skill id prefix)
+    #[command(
+        after_help = "Updates library symlinks, meta, and profile skill ids. The git checkout path is unchanged."
+    )]
+    Rename {
+        /// Current library alias
+        old_name: String,
+        /// New library alias
+        new_name: String,
     },
     /// Browse the skills.sh leaderboard and register selected repositories
     #[command(

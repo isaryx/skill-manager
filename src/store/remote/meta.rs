@@ -6,7 +6,7 @@ use crate::config::{RepoRegistration, SkillMeta};
 use crate::error::SkmError;
 use crate::store::remote::discover::{find_skills_root, list_repo_skills};
 use crate::store::remote::git::path_last_commit;
-use crate::store::remote::paths::checkout_path;
+use crate::store::remote::paths::checkout_path_for_reg;
 use crate::store::remote::registry::list_repos;
 use crate::store::{read_skill_meta, remove_skill_meta, write_meta, StorePaths};
 use crate::util::hash_directory;
@@ -67,7 +67,7 @@ pub fn record_all_remote_skill_syncs(
     mode: RemoteSyncRecord,
 ) -> Result<(), SkmError> {
     for reg in list_repos(store)? {
-        let checkout = checkout_path(store, &reg.name);
+        let checkout = checkout_path_for_reg(store, &reg);
         if !checkout.is_dir() {
             continue;
         }

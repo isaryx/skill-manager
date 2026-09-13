@@ -51,6 +51,18 @@ fn create_fixture_repo() -> TempDir {
     repo
 }
 
+fn remote_checkout_dir(store: &std::path::Path, alias: &str) -> std::path::PathBuf {
+    let registry = store.join(".skm/repos").join(format!("{alias}.toml"));
+    let content = fs::read_to_string(registry).unwrap();
+    for line in content.lines() {
+        if let Some(rest) = line.strip_prefix("checkout = ") {
+            let rel = rest.trim().trim_matches('"');
+            return store.join(".skm").join(rel);
+        }
+    }
+    panic!("checkout not found for remote `{alias}`");
+}
+
 #[test]
 fn repo_add_clones_local_path_and_lists_skills() {
     if !git_available() {
@@ -91,7 +103,7 @@ fn repo_add_clones_local_path_and_lists_skills() {
 }
 
 #[test]
-fn repo_add_rejects_duplicate_name() {
+fn repo_add_reports_already_registered_for_same_url() {
     if !git_available() {
         return;
     }
@@ -121,12 +133,13 @@ fn repo_add_rejects_duplicate_name() {
             "fixture",
         ])
         .assert()
-        .failure()
-        .stderr(predicate::str::contains("already registered"));
+        .success()
+        .stderr(predicate::str::contains("already registered as `fixture`"))
+        .stdout(predicate::str::contains("fixture/deploy"));
 }
 
 #[test]
-fn repo_add_rejects_duplicate_url() {
+fn repo_add_reports_existing_alias_when_url_already_registered() {
     if !git_available() {
         return;
     }
@@ -156,8 +169,8 @@ fn repo_add_rejects_duplicate_url() {
             "fixture-b",
         ])
         .assert()
-        .failure()
-        .stderr(predicate::str::contains("URL already registered"));
+        .success()
+        .stderr(predicate::str::contains("already registered as `fixture-a`"));
 }
 
 #[test]
@@ -256,7 +269,7 @@ fn update_removes_stale_library_symlink_when_checkout_skill_deleted_locally() {
         .assert()
         .success();
 
-    fs::remove_dir_all(store.path().join(".skm/remotes/fixture/skills/lint")).unwrap();
+    fs::remove_dir_all(remote_checkout_dir(store.path(), "fixture").join("skills/lint")).unwrap();
 
     with_env(home.path(), store.path())
         .args(["update"])
@@ -396,13 +409,15 @@ fn repo_rm_removes_checkout_and_library_symlinks() {
         .assert()
         .success();
 
+    let checkout = remote_checkout_dir(store.path(), "fixture");
+
     with_env(home.path(), store.path())
         .args(["repo", "rm", "fixture", "--force"])
         .assert()
         .success();
 
     assert!(!store.path().join("fixture/deploy").exists());
-    assert!(!store.path().join(".skm/remotes/fixture").exists());
+    assert!(!checkout.exists());
     assert!(!store.path().join(".skm/repos/fixture.toml").exists());
 }
 
@@ -685,7 +700,7 @@ fn doctor_reports_stale_remote_skill_after_checkout_changes() {
         .assert()
         .success();
 
-    let checkout = store.path().join(".skm/remotes/fixture");
+    let checkout = remote_checkout_dir(store.path(), "fixture");
     fs::write(
         checkout.join("skills/deploy/SKILL.md"),
         "---\nname: deploy\ndescription: Updated for stale doctor test.\n---\n\n# deploy\n",
@@ -765,4 +780,43 @@ fn sync_updates_remote_skill_synced_at() {
         "sync should refresh synced_at in per-skill meta"
     );
     assert!(after.contains("synced_at = "));
+}
+
+#[test]
+fn repo_rename_updates_library_ids_and_profiles() {
+    if !git_available() {
+        return;
+    }
+
+    let home = TempDir::new().unwrap();
+    let store = TempDir::new().unwrap();
+    let fixture = create_fixture_repo();
+    init_project(home.path(), store.path());
+
+    with_env(home.path(), store.path())
+        .args([
+            "repo",
+            "add",
+            fixture.path().to_str().unwrap(),
+            "--name",
+            "fixture",
+        ])
+        .assert()
+        .success();
+
+    write_profile(store.path(), "work", &["fixture/deploy"]);
+    with_env(home.path(), store.path())
+        .args(["repo", "rename", "fixture", "renamed-fixture"])
+        .assert()
+        .success();
+
+    assert!(store.path().join("renamed-fixture/deploy").is_symlink());
+    assert!(!store.path().join("fixture/deploy").exists());
+    assert!(remote_checkout_dir(store.path(), "renamed-fixture").is_dir());
+
+    with_env(home.path(), store.path())
+        .args(["profile", "show", "work"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("renamed-fixture/deploy"));
 }

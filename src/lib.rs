@@ -16,7 +16,7 @@ pub mod util;
 use std::env;
 
 use crate::cli::ls::LsFilter;
-use crate::cli::repo::{run_repo_add, run_repo_browse, run_repo_ls, run_repo_pin, run_repo_rm};
+use crate::cli::repo::{run_repo_add, run_repo_browse, run_repo_ls, run_repo_pin, run_repo_rename, run_repo_rm};
 use crate::cli::sync as sync_cmd;
 use crate::cli::update::run_update;
 use crate::cli::{
@@ -183,6 +183,9 @@ pub fn run(cli: Cli) -> Result<i32, SkmError> {
                 RepoAction::Rm { name, force } => run_repo_rm(&store, &name, force)?,
                 RepoAction::Pin { name, r#ref, clear } => {
                     run_repo_pin(&store, &name, r#ref.as_deref(), clear)?
+                }
+                RepoAction::Rename { old_name, new_name } => {
+                    run_repo_rename(&store, &old_name, &new_name)?
                 }
                 RepoAction::Browse { strict } => run_repo_browse(&store, strict)?,
             }

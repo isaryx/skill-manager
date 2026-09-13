@@ -11,8 +11,8 @@ use crate::store::profiles::{
 };
 use crate::store::remote::link::remove_repo_library_links;
 use crate::store::remote::meta::remove_remote_skill_meta;
-use crate::store::remote::paths::{checkout_path, repo_registry_file};
-use crate::store::remote::registry::read_repo;
+use crate::store::remote::paths::checkout_path_for_reg;
+use crate::store::remote::registry::{delete_repo_registry, read_repo};
 use crate::store::StorePaths;
 
 pub fn unregister_repo(
@@ -21,7 +21,7 @@ pub fn unregister_repo(
     force: bool,
 ) -> Result<Vec<String>, SkmError> {
     store.ensure_initialized()?;
-    read_repo(store, name)?;
+    let reg = read_repo(store, name)?;
 
     let refs = profiles_referencing_repo_prefix(store, name)?;
     if !refs.is_empty() && !force {
@@ -75,7 +75,7 @@ pub fn unregister_repo(
     }
 
     remove_repo_library_links(store, name)?;
-    remove_checkout(store, name)?;
+    remove_checkout(store, &reg)?;
     remove_registry(store, name)?;
     remove_bundle_meta(store, name)?;
 
@@ -83,20 +83,16 @@ pub fn unregister_repo(
     Ok(updated_profiles)
 }
 
-fn remove_checkout(store: &StorePaths, name: &str) -> Result<(), SkmError> {
-    let checkout = checkout_path(store, name);
+fn remove_checkout(store: &StorePaths, reg: &crate::config::RepoRegistration) -> Result<(), SkmError> {
+    let checkout = checkout_path_for_reg(store, reg);
     if checkout.exists() {
         fs::remove_dir_all(&checkout)?;
     }
     Ok(())
 }
 
-fn remove_registry(store: &StorePaths, name: &str) -> Result<(), SkmError> {
-    let path = repo_registry_file(store, name);
-    if path.is_file() {
-        fs::remove_file(path)?;
-    }
-    Ok(())
+fn remove_registry(store: &StorePaths, alias: &str) -> Result<(), SkmError> {
+    delete_repo_registry(store, alias)
 }
 
 fn remove_bundle_meta(store: &StorePaths, name: &str) -> Result<(), SkmError> {

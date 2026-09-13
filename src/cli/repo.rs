@@ -9,8 +9,8 @@ use crate::store::remote::skills_sh::{
     fetch_leaderboard, format_installs, registered_github_owner_repos,
 };
 use crate::store::remote::{
-    clear_repo_pin, list_repos, register_repo, set_repo_pin, show_repo_pin, skill_count_for_repo,
-    unregister_repo,
+    clear_repo_pin, list_repos, register_repo, rename_repo, set_repo_pin, show_repo_pin,
+    skill_count_for_repo, unregister_repo,
 };
 use crate::store::StorePaths;
 use crate::tui::{MultiSelect, MultiSelectItem};
@@ -67,6 +67,17 @@ pub fn run_repo_pin(
         }
         None => show_repo_pin(store, name)?,
     }
+    Ok(())
+}
+
+pub fn run_repo_rename(
+    store: &StorePaths,
+    old_name: &str,
+    new_name: &str,
+) -> Result<(), SkmError> {
+    validate_store_entry_name(old_name)?;
+    validate_store_entry_name(new_name)?;
+    rename_repo(store, old_name, new_name)?;
     Ok(())
 }
 

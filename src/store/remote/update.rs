@@ -8,7 +8,7 @@ use crate::store::remote::discover::{find_skills_root, list_repo_skills};
 use crate::store::remote::git::update_checkout;
 use crate::store::remote::link::refresh_library_symlinks;
 use crate::store::remote::meta::{record_remote_skill_sync, RemoteSyncRecord};
-use crate::store::remote::paths::checkout_path;
+use crate::store::remote::paths::checkout_path_for_reg;
 use crate::store::remote::registry::{list_repos, read_repo, write_repo};
 use crate::store::{write_meta, StorePaths};
 use crate::util::hash_directory;
@@ -41,7 +41,7 @@ pub fn pull_remotes(store: &StorePaths, options: PullOptions) -> Result<(), SkmE
             continue;
         }
 
-        let checkout = checkout_path(store, &reg.name);
+        let checkout = checkout_path_for_reg(store, &reg);
         if !checkout.is_dir() {
             progress::warn(format!(
                 "checkout missing for `{}`: {}",
@@ -80,7 +80,7 @@ pub fn refresh_repo_after_pull(
     commit: &str,
 ) -> Result<(), SkmError> {
     let reg = read_repo(store, name)?;
-    let checkout = checkout_path(store, &reg.name);
+    let checkout = checkout_path_for_reg(store, &reg);
 
     let skills_root = match find_skills_root(&checkout)? {
         Some(root) => root,
@@ -124,13 +124,14 @@ pub fn refresh_repo_after_pull(
     Ok(())
 }
 
-pub fn skill_count_for_repo(store: &StorePaths, name: &str) -> Result<usize, SkmError> {
-    let checkout = checkout_path(store, name);
+pub fn skill_count_for_repo(store: &StorePaths, alias: &str) -> Result<usize, SkmError> {
+    let reg = read_repo(store, alias)?;
+    let checkout = checkout_path_for_reg(store, &reg);
     if !checkout.is_dir() {
         return Ok(0);
     }
     match find_skills_root(&checkout)? {
         None => Ok(0),
-        Some(root) => list_repo_skills(&checkout, &root, name).map(|skills| skills.len()),
+        Some(root) => list_repo_skills(&checkout, &root, alias).map(|skills| skills.len()),
     }
 }

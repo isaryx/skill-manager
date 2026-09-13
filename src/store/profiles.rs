@@ -274,6 +274,35 @@ pub fn remove_skills_from_profiles(
     Ok(updated)
 }
 
+/// Profile names whose skill ids use `old_prefix` are rewritten to `new_prefix`.
+pub fn rename_repo_prefix_in_profiles(
+    store: &StorePaths,
+    old_prefix: &str,
+    new_prefix: &str,
+) -> Result<Vec<String>, SkmError> {
+    let old_skill_prefix = format!("{old_prefix}/");
+    let mut updated = Vec::new();
+    for name in list_profiles(store)? {
+        let profile = load_profile(store, &name)?;
+        let mut changed = false;
+        let mut skills = profile.skill;
+        for entry in &mut skills {
+            if entry.id == old_prefix {
+                entry.id = new_prefix.to_string();
+                changed = true;
+            } else if let Some(rest) = entry.id.strip_prefix(&old_skill_prefix) {
+                entry.id = format!("{new_prefix}/{rest}");
+                changed = true;
+            }
+        }
+        if changed {
+            set_profile_skills(store, &name, &skills.iter().map(|s| s.id.clone()).collect::<Vec<_>>())?;
+            updated.push(name);
+        }
+    }
+    Ok(updated)
+}
+
 /// Profile names that reference any skill under a remote repo prefix.
 pub fn profiles_referencing_repo_prefix(
     store: &StorePaths,

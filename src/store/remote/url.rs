@@ -45,7 +45,52 @@ pub fn github_import_ref(path: &std::path::Path) -> Option<String> {
         .map(ToString::to_string)
 }
 
-/// Derive the default registry name from a ref or URL.
+/// Store-relative checkout path for a resolved git URL.
+///
+/// GitHub repos use `remotes/<owner>/<repo>`. Other sources fall back to a stable path under
+/// `remotes/_/…` so checkouts stay unique without colliding with library aliases.
+pub fn checkout_relative_from_url(url: &str) -> Result<String, SkmError> {
+    use crate::store::remote::paths::CHECKOUT_REL_PREFIX;
+
+    if let Some(owner_repo) = github_owner_repo(url) {
+        return Ok(format!("{CHECKOUT_REL_PREFIX}{owner_repo}"));
+    }
+
+    let normalized = normalize_url(url);
+    if let Some(rest) = normalized.strip_prefix("file://") {
+        let base = std::path::Path::new(rest)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("checkout");
+        return Ok(format!("{CHECKOUT_REL_PREFIX}_local/{base}"));
+    }
+
+    let slug = normalized
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_start_matches("git@")
+        .trim_start_matches("ssh://")
+        .replace('/', "-")
+        .replace(':', "-");
+    if slug.is_empty() {
+        return Err(SkmError::Usage(
+            "cannot derive checkout path from URL; pass a GitHub owner/repo ref".into(),
+        ));
+    }
+    Ok(format!("{CHECKOUT_REL_PREFIX}_/{slug}"))
+}
+
+/// Suggest a disambiguated library alias when the basename is taken.
+pub fn suggest_alias(url: &str, basename: &str) -> String {
+    if let Some(owner_repo) = github_owner_repo(url) {
+        let owner = owner_repo.split('/').next().unwrap_or("remote");
+        return format!("{owner}-{basename}");
+    }
+    format!("{basename}-2")
+}
+
+/// Derive the default library alias from a ref or URL.
 pub fn name_from_url(ref_str: &str) -> Result<String, SkmError> {
     let trimmed = ref_str.trim();
     if is_owner_repo(trimmed) {
@@ -166,6 +211,26 @@ mod tests {
     fn ssh_url_passes_through() {
         let url = "git@github.com:o/r.git";
         assert_eq!(resolve_url(url).unwrap(), url);
+    }
+
+    #[test]
+    fn checkout_relative_from_github_url() {
+        assert_eq!(
+            checkout_relative_from_url("https://github.com/jakubkrehel/make-interfaces-feel-better.git")
+                .unwrap(),
+            "remotes/jakubkrehel/make-interfaces-feel-better"
+        );
+    }
+
+    #[test]
+    fn suggest_alias_prefixes_owner() {
+        assert_eq!(
+            suggest_alias(
+                "https://github.com/jakubkrehel/make-interfaces-feel-better.git",
+                "make-interfaces-feel-better"
+            ),
+            "jakubkrehel-make-interfaces-feel-better"
+        );
     }
 
     #[test]

@@ -554,13 +554,13 @@ pub fn check_links(
 }
 
 pub fn check_remotes(store: &StorePaths) -> Result<Vec<Issue>, SkmError> {
-    use crate::store::remote::checkout_path;
+    use crate::store::remote::checkout_path_for_reg;
     use crate::store::remote::registry::list_repos;
     use crate::store::remote::update::skill_count_for_repo;
 
     let mut issues = Vec::new();
     for reg in list_repos(store)? {
-        let checkout = checkout_path(store, &reg.name);
+        let checkout = checkout_path_for_reg(store, &reg);
         let checkout = checkout.canonicalize().unwrap_or(checkout);
         if !checkout.is_dir() {
             issues.push(

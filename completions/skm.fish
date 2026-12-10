@@ -53,9 +53,10 @@ complete -c skm -n "__fish_skm_needs_command" -f -a "pack" -d 'Manage skill pack
 complete -c skm -n "__fish_skm_needs_command" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c skm -n "__fish_skm_using_subcommand init" -l agent -d 'Target agents for this project (repeatable, comma-separated)' -r -f -a "claude-code\t'Claude Code (.claude/skills)'
 cursor\t'Cursor (.cursor/skills)'
-generic\t'Agent Skills (.agents/skills); Codex, Cursor, Gemini CLI, Copilot CLI'
+generic\t'Agent Skills (.agents/skills); Codex, Cursor, Gemini CLI, Copilot CLI, Antigravity'
 gemini-cli\t'Gemini CLI (.gemini/skills)'
-copilot-cli\t'Copilot CLI (.github/skills; ~/.copilot/skills with --user)'"
+copilot-cli\t'Copilot CLI (.github/skills; ~/.copilot/skills with --user)'
+antigravity\t'Antigravity (.agents/skills; ~/.gemini/config/skills with --user)'"
 complete -c skm -n "__fish_skm_using_subcommand init" -l store -d 'Store root directory (env: SKM_STORE)' -r -F
 complete -c skm -n "__fish_skm_using_subcommand init" -l color -d 'When to colorize human output (`auto` respects NO_COLOR)' -r -f -a "auto\t''
 always\t''

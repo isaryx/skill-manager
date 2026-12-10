@@ -38,9 +38,10 @@ __skm() {
 _arguments "${_arguments_options[@]}" : \
 '*--agent=[Target agents for this project (repeatable, comma-separated)]:AGENT:((claude-code\:"Claude Code (.claude/skills)"
 cursor\:"Cursor (.cursor/skills)"
-generic\:"Agent Skills (.agents/skills); Codex, Cursor, Gemini CLI, Copilot CLI"
+generic\:"Agent Skills (.agents/skills); Codex, Cursor, Gemini CLI, Copilot CLI, Antigravity"
 gemini-cli\:"Gemini CLI (.gemini/skills)"
-copilot-cli\:"Copilot CLI (.github/skills; ~/.copilot/skills with --user)"))' \
+copilot-cli\:"Copilot CLI (.github/skills; ~/.copilot/skills with --user)"
+antigravity\:"Antigravity (.agents/skills; ~/.gemini/config/skills with --user)"))' \
 '--store=[Store root directory (env\: SKM_STORE)]:STORE:_files' \
 '--color=[When to colorize human output (\`auto\` respects NO_COLOR)]:COLOR:(auto always never)' \
 '--force[Overwrite an existing \`.skm.toml\`]' \
@@ -367,9 +368,10 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help (see more with '\''--help'\'')]' \
 ':agent -- Target agent:((claude-code\:"Claude Code (.claude/skills)"
 cursor\:"Cursor (.cursor/skills)"
-generic\:"Agent Skills (.agents/skills); Codex, Cursor, Gemini CLI, Copilot CLI"
+generic\:"Agent Skills (.agents/skills); Codex, Cursor, Gemini CLI, Copilot CLI, Antigravity"
 gemini-cli\:"Gemini CLI (.gemini/skills)"
-copilot-cli\:"Copilot CLI (.github/skills; ~/.copilot/skills with --user)"))' \
+copilot-cli\:"Copilot CLI (.github/skills; ~/.copilot/skills with --user)"
+antigravity\:"Antigravity (.agents/skills; ~/.gemini/config/skills with --user)"))' \
 && ret=0
 ;;
 (remove-agent)
@@ -386,9 +388,10 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help (see more with '\''--help'\'')]' \
 ':agent -- Target agent:((claude-code\:"Claude Code (.claude/skills)"
 cursor\:"Cursor (.cursor/skills)"
-generic\:"Agent Skills (.agents/skills); Codex, Cursor, Gemini CLI, Copilot CLI"
+generic\:"Agent Skills (.agents/skills); Codex, Cursor, Gemini CLI, Copilot CLI, Antigravity"
 gemini-cli\:"Gemini CLI (.gemini/skills)"
-copilot-cli\:"Copilot CLI (.github/skills; ~/.copilot/skills with --user)"))' \
+copilot-cli\:"Copilot CLI (.github/skills; ~/.copilot/skills with --user)"
+antigravity\:"Antigravity (.agents/skills; ~/.gemini/config/skills with --user)"))' \
 && ret=0
 ;;
 (destroy)

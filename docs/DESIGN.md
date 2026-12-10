@@ -96,7 +96,7 @@ Store path resolution: `--store` → `SKM_STORE` → app config → `~/.skill-st
 
 `--user` / `-u` always loads `~/.skm.toml`. Default: `./.skm.toml` if present, else user setup.
 
-**Agents** (see [SPEC.md](SPEC.md#agent-adapters)): `generic`, `claude-code`, `cursor`, `gemini-cli`, `copilot-cli`.
+**Agents** (see [SPEC.md](SPEC.md#agent-adapters)): `generic`, `claude-code`, `cursor`, `gemini-cli`, `copilot-cli`, `antigravity`.
 
 ### Command layers
 

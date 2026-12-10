@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.3](https://github.com/isaryx/skill-manager/releases/tag/v0.7.3) - 2026-12-10
+
+### Added
+
+- **`antigravity` agent adapter** — supports Antigravity 2.0 in `skm init`, `skm sync`, `skm use`, `skm destroy`, and shell completions (`.agents/skills` for projects, `~/.gemini/config/skills` with `--user`).
+
 ## [0.7.2](https://github.com/isaryx/skill-manager/releases/tag/v0.7.2) - 2026-12-10
 
 ### Security

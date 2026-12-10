@@ -12,7 +12,8 @@ fn agent_help_documents_skills_directory_per_agent() {
             .and(predicate::str::contains(".cursor/skills"))
             .and(predicate::str::contains(".agents/skills"))
             .and(predicate::str::contains(".gemini/skills"))
-            .and(predicate::str::contains(".github/skills")),
+            .and(predicate::str::contains(".github/skills"))
+            .and(predicate::str::contains(".gemini/config/skills")),
     );
 }
 

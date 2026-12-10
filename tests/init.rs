@@ -591,6 +591,54 @@ fn gemini_cli_places_symlinks_under_gemini_skills() {
 }
 
 #[test]
+fn antigravity_places_symlinks_under_agents_skills_and_gemini_config_for_user() {
+    let home = TempDir::new().unwrap();
+    let store = TempDir::new().unwrap();
+    let project = TempDir::new().unwrap();
+    let src = TempDir::new().unwrap();
+    write_skill(src.path(), "docx");
+
+    with_env(home.path(), store.path())
+        .current_dir(project.path())
+        .args(["init", "--agent", "antigravity"])
+        .assert()
+        .success();
+
+    let content = fs::read_to_string(project.path().join(".skm.toml")).unwrap();
+    assert!(content.contains("antigravity"));
+
+    with_env(home.path(), store.path())
+        .args([
+            "pack", "import",
+            src.path().join("docx").to_str().unwrap(),
+            "--copy",
+        ])
+        .assert()
+        .success();
+    write_profile(store.path(), "work", &["docx"]);
+    with_env(home.path(), store.path())
+        .current_dir(project.path())
+        .args(["add-profile", "work"])
+        .assert()
+        .success();
+
+    assert!(project.path().join(".agents/skills/docx").is_symlink());
+
+    // User-level Antigravity skills live under ~/.gemini/config/skills.
+    fs::write(
+        home.path().join(".skm.toml"),
+        "version = 1\n[placement]\nagents = [\"antigravity\"]\n[profile]\nactive = [\"work\"]\n",
+    )
+    .unwrap();
+    with_env(home.path(), store.path())
+        .args(["sync", "--user"])
+        .assert()
+        .success();
+
+    assert!(home.path().join(".gemini/config/skills/docx").is_symlink());
+}
+
+#[test]
 fn init_accepts_repeated_agent_flags_and_links_into_each() {
     let home = TempDir::new().unwrap();
     let store = TempDir::new().unwrap();

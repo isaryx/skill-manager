@@ -333,7 +333,7 @@ _skm() {
             return 0
             ;;
         skm__subcmd__add__subcmd__agent)
-            opts="-u -v -h --user --verbose --store --json --dry-run --color --help claude-code cursor generic gemini-cli copilot-cli"
+            opts="-u -v -h --user --verbose --store --json --dry-run --color --help claude-code cursor generic gemini-cli copilot-cli antigravity"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -946,7 +946,7 @@ _skm() {
             fi
             case "${prev}" in
                 --agent)
-                    COMPREPLY=($(compgen -W "claude-code cursor generic gemini-cli copilot-cli" -- "${cur}"))
+                    COMPREPLY=($(compgen -W "claude-code cursor generic gemini-cli copilot-cli antigravity" -- "${cur}"))
                     return 0
                     ;;
                 --store)
@@ -1607,7 +1607,7 @@ _skm() {
             return 0
             ;;
         skm__subcmd__remove__subcmd__agent)
-            opts="-u -v -h --user --verbose --store --json --dry-run --color --help claude-code cursor generic gemini-cli copilot-cli"
+            opts="-u -v -h --user --verbose --store --json --dry-run --color --help claude-code cursor generic gemini-cli copilot-cli antigravity"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

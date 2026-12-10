@@ -51,7 +51,7 @@ skm scan
 skm doctor [--json]
 ```
 
-Agents: `generic` (Codex, Cursor, Gemini CLI, Copilot CLI), `claude-code`, `cursor`, `gemini-cli`, `copilot-cli`.
+Agents: `generic` (Codex, Cursor, Gemini CLI, Copilot CLI, Antigravity), `claude-code`, `cursor`, `gemini-cli`, `copilot-cli`, `antigravity`.
 
 ### Command layers
 
@@ -494,10 +494,11 @@ Each id in `placement.agents` maps to a skills directory. All adapters use flat 
 | `cursor` | `.cursor/skills` | `~/.cursor/skills` |
 | `gemini-cli` | `.gemini/skills` | `~/.gemini/skills` |
 | `copilot-cli` | `.github/skills` | `~/.copilot/skills` |
+| `antigravity` | `.agents/skills` | `~/.gemini/config/skills` |
 
-`generic` is the [Agent Skills](https://agentskills.io) layout (`.agents/skills`). Codex, Cursor, Gemini CLI, and Copilot CLI document that path; each also has a native adapter (`cursor`, `gemini-cli`, `copilot-cli`) when you want the tool-specific directory. Claude Code uses `claude-code` only.
+`generic` is the [Agent Skills](https://agentskills.io) layout (`.agents/skills`). Codex, Cursor, Gemini CLI, Copilot CLI, and Antigravity document that path; each also has a native adapter (`cursor`, `gemini-cli`, `copilot-cli`, `antigravity`) when you want the tool-specific directory (for Antigravity, user-level skills live in `~/.gemini/config/skills`). Claude Code uses `claude-code` only.
 
-**Planned (not shipped):** Tier 2 — `windsurf`, `cline`, `opencode`, `goose`, `roo-code`, `openclaw`. Tier 3 on demand — `kilocode`, `aider`, `amazon-q`, `augment`, `tabnine`, `sourcegraph-cody`, `antigravity`, `pi`.
+**Planned (not shipped):** Tier 2 — `windsurf`, `cline`, `opencode`, `goose`, `roo-code`, `openclaw`. Tier 3 on demand — `kilocode`, `aider`, `amazon-q`, `augment`, `tabnine`, `sourcegraph-cody`, `pi`.
 
 ---
 

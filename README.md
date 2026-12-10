@@ -183,11 +183,12 @@ Store path resolution (first match wins): `--store` → `SKM_STORE` → app conf
 
 | Agent | Skills directory |
 |-------|------------------|
-| `generic` | `.agents/skills` (Codex, Cursor, Gemini CLI, Copilot CLI) |
+| `generic` | `.agents/skills` (Codex, Cursor, Gemini CLI, Copilot CLI, Antigravity) |
 | `claude-code` | `.claude/skills` |
 | `cursor` | `.cursor/skills` |
 | `gemini-cli` | `.gemini/skills` |
 | `copilot-cli` | `.github/skills` (project); `~/.copilot/skills` (`--user`) |
+| `antigravity` | `.agents/skills` (project); `~/.gemini/config/skills` (`--user`) |
 
 ```toml
 [placement]

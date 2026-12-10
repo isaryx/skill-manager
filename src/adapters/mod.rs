@@ -54,7 +54,7 @@ impl AgentAdapter for CursorAdapter {
 }
 
 /// Agents that document `.agents/skills` as a native or interoperable skills path.
-pub const GENERIC_AGENT_CLIENTS: &str = "Codex, Cursor, Gemini CLI, Copilot CLI";
+pub const GENERIC_AGENT_CLIENTS: &str = "Codex, Cursor, Gemini CLI, Copilot CLI, Antigravity";
 
 /// [Agent Skills](https://agentskills.io) layout (`.agents/skills`). Used natively by Codex;
 /// Cursor, Gemini CLI, and Copilot CLI also read this path as an interoperable alias.
@@ -103,6 +103,21 @@ impl AgentAdapter for CopilotCliAdapter {
     }
 }
 
+pub struct AntigravityAdapter;
+
+impl AgentAdapter for AntigravityAdapter {
+    fn name(&self) -> &'static str {
+        "antigravity"
+    }
+
+    fn target_dir(&self, level: SetupLevel, project_root: &Path) -> Result<PathBuf, SkmError> {
+        Ok(match level {
+            SetupLevel::User => home_dir()?.join(".gemini").join("config").join("skills"),
+            SetupLevel::Project => project_root.join(".agents").join("skills"),
+        })
+    }
+}
+
 pub fn get_adapter(name: &str) -> Result<Box<dyn AgentAdapter>, SkmError> {
     match name {
         "claude-code" => Ok(Box::new(ClaudeCodeAdapter)),
@@ -110,6 +125,7 @@ pub fn get_adapter(name: &str) -> Result<Box<dyn AgentAdapter>, SkmError> {
         "generic" => Ok(Box::new(GenericAdapter)),
         "gemini-cli" => Ok(Box::new(GeminiCliAdapter)),
         "copilot-cli" => Ok(Box::new(CopilotCliAdapter)),
+        "antigravity" => Ok(Box::new(AntigravityAdapter)),
         other => Err(SkmError::UnknownAgent(other.to_string())),
     }
 }
@@ -239,6 +255,7 @@ const INIT_AGENTS: &[&str] = &[
     "cursor",
     "gemini-cli",
     "copilot-cli",
+    "antigravity",
 ];
 
 /// Canonical ids shown in the agent picker and cleaned by `skm destroy`.
@@ -406,16 +423,18 @@ mod tests {
         for agent in known_agent_ids() {
             get_adapter(agent).unwrap_or_else(|_| panic!("{agent}"));
         }
-        let targets = resolve_target_dirs(
-            &known_agent_ids()
-                .iter()
-                .map(|agent| (*agent).to_string())
-                .collect::<Vec<_>>(),
-            SetupLevel::Project,
-            Path::new("/tmp/proj"),
-        )
-        .unwrap();
-        assert_eq!(targets.len(), known_agent_ids().len());
+        let all_agents: Vec<String> = known_agent_ids()
+            .iter()
+            .map(|agent| (*agent).to_string())
+            .collect();
+        let user_targets =
+            resolve_target_dirs(&all_agents, SetupLevel::User, Path::new("/tmp/proj")).unwrap();
+        assert_eq!(user_targets.len(), known_agent_ids().len());
+
+        // `generic` and `antigravity` share `.agents/skills` at project level.
+        let project_targets =
+            resolve_target_dirs(&all_agents, SetupLevel::Project, Path::new("/tmp/proj")).unwrap();
+        assert_eq!(project_targets.len(), known_agent_ids().len() - 1);
     }
 
     #[test]
@@ -457,6 +476,7 @@ mod tests {
         assert!(hint.contains("Cursor"));
         assert!(hint.contains("Gemini CLI"));
         assert!(hint.contains("Copilot CLI"));
+        assert!(hint.contains("Antigravity"));
     }
 
     #[test]
@@ -482,6 +502,30 @@ mod tests {
             adapter.target_dir(SetupLevel::User, project).unwrap(),
             home.join(".copilot/skills")
         );
+    }
+
+    #[test]
+    fn antigravity_uses_agents_and_gemini_config_skills_paths() {
+        let adapter = AntigravityAdapter;
+        let project = Path::new("/tmp/proj");
+        assert_eq!(
+            adapter.target_dir(SetupLevel::Project, project).unwrap(),
+            project.join(".agents/skills")
+        );
+        let home = home_dir().unwrap();
+        assert_eq!(
+            adapter.target_dir(SetupLevel::User, project).unwrap(),
+            home.join(".gemini/config/skills")
+        );
+    }
+
+    #[test]
+    fn installed_agents_at_user_level_detects_antigravity_in_gemini_config() {
+        let home = tempfile::tempdir().unwrap();
+        fs::create_dir_all(home.path().join(".gemini/config/skills")).unwrap();
+
+        let installed = installed_agents_at(home.path(), SetupLevel::User);
+        assert_eq!(installed, vec!["antigravity".to_string()]);
     }
 
     #[test]

@@ -11,7 +11,7 @@ pub enum Agent {
     Cursor,
     #[value(
         name = "generic",
-        help = "Agent Skills (.agents/skills); Codex, Cursor, Gemini CLI, Copilot CLI"
+        help = "Agent Skills (.agents/skills); Codex, Cursor, Gemini CLI, Copilot CLI, Antigravity"
     )]
     Generic,
     #[value(name = "gemini-cli", help = "Gemini CLI (.gemini/skills)")]
@@ -21,6 +21,11 @@ pub enum Agent {
         help = "Copilot CLI (.github/skills; ~/.copilot/skills with --user)"
     )]
     CopilotCli,
+    #[value(
+        name = "antigravity",
+        help = "Antigravity (.agents/skills; ~/.gemini/config/skills with --user)"
+    )]
+    Antigravity,
 }
 
 /// The ids behind `--agent`, validated and with repeats dropped.
@@ -47,6 +52,7 @@ impl Agent {
             Agent::Generic => "generic",
             Agent::GeminiCli => "gemini-cli",
             Agent::CopilotCli => "copilot-cli",
+            Agent::Antigravity => "antigravity",
         }
     }
 }

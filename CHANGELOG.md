@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.2](https://github.com/isaryx/skill-manager/releases/tag/v0.7.2) - 2026-12-10
+
+### Security
+
+- Updated transitive **`rustls`** dependency from `0.23.43` to `0.23.48` in `Cargo.lock` (resolves `GHSA-c8m5-c952-6cm4`, `GHSA-w44r-93j7-qv28`, and `GHSA-h2v8-394m-p7vv`).
+
 ## [0.7.1](https://github.com/isaryx/skill-manager/releases/tag/v0.7.1) - 2026-09-14
 
 ### Changed

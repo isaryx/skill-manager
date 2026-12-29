@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::db::open_index;
+use crate::db::open_index_readonly;
 use crate::error::SkmError;
 use crate::store::{init_store_layout, StorePaths};
 
@@ -13,17 +13,31 @@ pub enum StoreState {
 }
 
 pub fn inspect_store_path(path: &Path) -> Result<StoreState, SkmError> {
-    if path.exists() && !path.is_dir() {
-        return Ok(StoreState::Invalid("path is not a directory".to_string()));
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() && !path.exists() {
+            return Ok(StoreState::Invalid(
+                "path is a dangling symlink".to_string(),
+            ));
+        }
+        if !path.is_dir() {
+            return Ok(StoreState::Invalid("path is not a directory".to_string()));
+        }
     }
 
     let skm_dir = path.join(".skm");
-    if !skm_dir.exists() {
-        return Ok(StoreState::Absent);
-    }
-
-    if !skm_dir.is_dir() {
-        return Ok(StoreState::Invalid(".skm is not a directory".to_string()));
+    match fs::symlink_metadata(&skm_dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(StoreState::Absent),
+        Err(e) => return Err(SkmError::Io(e)),
+        Ok(meta) => {
+            if meta.file_type().is_symlink() && !skm_dir.exists() {
+                return Ok(StoreState::Invalid(
+                    ".skm is a dangling symlink".to_string(),
+                ));
+            }
+            if !skm_dir.is_dir() {
+                return Ok(StoreState::Invalid(".skm is not a directory".to_string()));
+            }
+        }
     }
 
     let store = StorePaths::new(path.to_path_buf());
@@ -52,7 +66,9 @@ pub fn validate_initialized_store(store: &StorePaths) -> Result<(), SkmError> {
         }
     }
 
-    open_index(store)?;
+    if store.index_db().exists() {
+        open_index_readonly(store)?;
+    }
     Ok(())
 }
 

@@ -49,7 +49,7 @@ fn destroy_refuses_without_force_off_tty() {
 }
 
 #[test]
-fn destroy_warns_when_setup_has_no_active_profile() {
+fn destroy_succeeds_quietly_when_setup_has_no_active_profile() {
     let home = TempDir::new().unwrap();
     let store = TempDir::new().unwrap();
     let project = TempDir::new().unwrap();
@@ -66,9 +66,7 @@ fn destroy_warns_when_setup_has_no_active_profile() {
         .args(["destroy", "--force"])
         .assert()
         .success()
-        .stderr(
-            predicate::str::contains("warning:").and(predicate::str::contains("profile not found")),
-        );
+        .stderr(predicate::str::contains("warning:").not());
 
     assert!(!project.path().join(".skm.toml").exists());
 }

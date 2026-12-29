@@ -1,6 +1,7 @@
 use std::fs;
+use std::time::Duration;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OpenFlags};
 
 use crate::config::SkillMeta;
 use crate::error::SkmError;
@@ -23,6 +24,7 @@ pub struct SkillRow {
 
 pub fn open_index(store: &StorePaths) -> Result<Connection, SkmError> {
     let conn = Connection::open(store.index_db())?;
+    conn.busy_timeout(Duration::from_secs(5))?;
     conn.execute_batch(SCHEMA)?;
     ensure_column(
         &conn,
@@ -34,6 +36,16 @@ pub fn open_index(store: &StorePaths) -> Result<Connection, SkmError> {
         "enabled",
         "ALTER TABLE skills ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1",
     )?;
+    Ok(conn)
+}
+
+/// Open an existing `index.db` strictly read-only (does not create or migrate the database).
+pub fn open_index_readonly(store: &StorePaths) -> Result<Connection, SkmError> {
+    let conn = Connection::open_with_flags(
+        store.index_db(),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.busy_timeout(Duration::from_secs(5))?;
     Ok(conn)
 }
 
@@ -235,6 +247,26 @@ mod tests {
         let skills = list_skills(&conn).unwrap();
         assert_eq!(skills.len(), 1);
         assert_eq!(skills[0].id, "docx");
+        assert_eq!(skills[0].source_type, "local");
+        assert_eq!(skills[0].source_path.as_deref(), Some("/tmp/docx"));
+        assert_eq!(skills[0].hash, "sha256:abc");
+    }
+
+    #[test]
+    fn open_index_readonly_fails_when_missing_and_rejects_writes() {
+        let tmp = TempDir::new().unwrap();
+        let store = StorePaths::new(tmp.path().to_path_buf());
+        fs::create_dir_all(store.skm_dir()).unwrap();
+
+        assert!(open_index_readonly(&store).is_err());
+        assert!(
+            !store.index_db().exists(),
+            "readonly open must not create index.db"
+        );
+
+        init_store_layout(&store).unwrap();
+        let ro = open_index_readonly(&store).unwrap();
+        assert!(ro.execute("DELETE FROM skills", []).is_err());
     }
 
     #[test]

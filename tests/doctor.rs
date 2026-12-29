@@ -3,6 +3,7 @@ mod common;
 use std::fs;
 
 use predicates::prelude::*;
+use serde_json::Value;
 use tempfile::TempDir;
 
 use common::*;
@@ -70,7 +71,8 @@ fn doctor_json_reports_link_conflict() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -113,7 +115,8 @@ fn doctor_reports_link_conflict() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -142,11 +145,20 @@ fn doctor_clean_store_exits_zero() {
     let store = TempDir::new().unwrap();
     init_project(home.path(), store.path());
 
-    with_env(home.path(), store.path())
-        .args(["doctor"])
+    let output = with_env(home.path(), store.path())
+        .args(["doctor", "--json"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("No issues found").or(predicate::str::contains("issue")));
+        .get_output()
+        .stdout
+        .clone();
+    let json: Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(json["ok"], true);
+    let issues = json["issues"].as_array().unwrap();
+    assert!(
+        issues.iter().all(|issue| issue["severity"] == "info"),
+        "expected no warn/error issues, got {issues:?}"
+    );
 }
 
 #[test]
@@ -172,12 +184,21 @@ fn doctor_json_ok_matches_exit_code() {
 
     write_profile(store.path(), "work", &["missing-skill"]);
 
-    with_env(home.path(), store.path())
+    let output = with_env(home.path(), store.path())
         .args(["doctor", "--json"])
         .assert()
         .failure()
-        .stdout(predicate::str::contains("\"ok\":false"))
-        .stdout(predicate::str::contains("profile.missing_ref"));
+        .code(1)
+        .get_output()
+        .stdout
+        .clone();
+    let json: Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(json["ok"], false);
+    assert!(json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|issue| issue["code"] == "profile.missing_ref"));
 }
 
 #[test]
@@ -186,11 +207,20 @@ fn doctor_no_active_profile_skips_link_checks() {
     let store = TempDir::new().unwrap();
     init_project(home.path(), store.path());
 
-    with_env(home.path(), store.path())
+    let output = with_env(home.path(), store.path())
         .args(["doctor", "--json"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("config.no_active_profile"));
+        .get_output()
+        .stdout
+        .clone();
+    let json: Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(json["ok"], true);
+    assert!(json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|issue| issue["code"] == "config.no_active_profile"));
 }
 
 #[test]
@@ -222,7 +252,8 @@ fn doctor_reports_index_stale() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -249,7 +280,8 @@ fn doctor_reports_broken_link() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -264,14 +296,77 @@ fn doctor_reports_broken_link() {
 
     fs::remove_dir_all(store.path().join("docx")).unwrap();
 
-    with_env(home.path(), store.path())
-        .args(["doctor"])
+    let output = with_env(home.path(), store.path())
+        .args(["doctor", "--json"])
         .assert()
         .failure()
-        .stdout(
-            predicate::str::contains("link.broken")
-                .or(predicate::str::contains("profile.missing_ref")),
-        );
+        .code(1)
+        .get_output()
+        .stdout
+        .clone();
+    let json: Value = serde_json::from_slice(&output).unwrap();
+    let codes: Vec<&str> = json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|issue| issue["code"].as_str())
+        .collect();
+    assert!(
+        codes.contains(&"link.broken"),
+        "expected link.broken issue, got {codes:?}"
+    );
+}
+
+#[test]
+fn doctor_reports_corrupt_setup_file_as_config_invalid() {
+    let home = TempDir::new().unwrap();
+    let store = TempDir::new().unwrap();
+    init_project(home.path(), store.path());
+    fs::write(home.path().join(".skm.toml"), "not valid toml [[[").unwrap();
+
+    let output = with_env(home.path(), store.path())
+        .args(["doctor", "--json"])
+        .assert()
+        .failure()
+        .code(1)
+        .get_output()
+        .stdout
+        .clone();
+    let json: Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(json["ok"], false);
+    assert!(json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|issue| issue["code"] == "config.invalid"));
+}
+
+#[test]
+fn doctor_is_readonly_when_index_db_is_missing() {
+    let home = TempDir::new().unwrap();
+    let store = TempDir::new().unwrap();
+    init_project(home.path(), store.path());
+    write_skill(store.path(), "alpha");
+    fs::remove_file(store.path().join(".skm/index.db")).unwrap();
+
+    let output = with_env(home.path(), store.path())
+        .args(["doctor", "--json"])
+        .assert()
+        .failure()
+        .code(1)
+        .get_output()
+        .stdout
+        .clone();
+    let json: Value = serde_json::from_slice(&output).unwrap();
+    assert!(json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|issue| issue["code"] == "index.stale"));
+    assert!(
+        !store.path().join(".skm/index.db").exists(),
+        "doctor must not recreate a missing index.db"
+    );
 }
 
 #[test]
@@ -317,7 +412,12 @@ fn doctor_json_reports_link_extra() {
     init_project(home.path(), store.path());
     for name in ["docx", "git"] {
         with_env(home.path(), store.path())
-            .args(["pack", "import", src.path().join(name).to_str().unwrap(), "--copy"])
+            .args([
+                "pack",
+                "import",
+                src.path().join(name).to_str().unwrap(),
+                "--copy",
+            ])
             .assert()
             .success();
     }

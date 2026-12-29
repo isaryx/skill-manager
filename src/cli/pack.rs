@@ -1,15 +1,14 @@
 use std::env;
 use std::path::Path;
 
-use dialoguer::console::Term;
-
-use crate::cli::output::write_json_pretty;
+use crate::cli::output::write_json;
 use crate::config::PackRegistration;
 use crate::error::SkmError;
 use crate::progress;
 use crate::setup::clear_active_profile_if_empty;
-use crate::store::packs::{list_packs, read_pack, remove_pack, rename_pack};
-use crate::store::remote::link::collect_repo_library_links;
+use crate::store::packs::{
+    list_packs, read_pack, registry::collect_pack_skill_ids, remove_pack, rename_pack,
+};
 use crate::store::remote::skills_sh::{
     fetch_leaderboard, format_installs, registered_github_owner_repos,
 };
@@ -20,6 +19,7 @@ use crate::store::remote::{
 use crate::store::StorePaths;
 use crate::tui::{MultiSelect, MultiSelectItem};
 use crate::util::validate_store_entry_name;
+use std::io::{self, IsTerminal};
 
 pub fn run_pack_add(
     store: &StorePaths,
@@ -33,12 +33,19 @@ pub fn run_pack_add(
     if let Some(name) = pack {
         validate_store_entry_name(name)?;
     }
-    progress::step(format!("registering remote pack `{ref_str}`"));
+    progress::step(format!(
+        "registering remote pack `{}`",
+        crate::store::remote::url::redact_url_userinfo(&ref_str)
+    ));
     register_repo(store, &ref_str, pack, strict, pin)?;
     Ok(())
 }
 
-pub fn run_pack_pull(store: &StorePaths, name: Option<&str>, dry_run: bool) -> Result<(), SkmError> {
+pub fn run_pack_pull(
+    store: &StorePaths,
+    name: Option<&str>,
+    dry_run: bool,
+) -> Result<(), SkmError> {
     if let Some(name) = name {
         ensure_remote_pack(store, name, "pull")?;
     }
@@ -90,8 +97,7 @@ pub fn run_pack_pin(
 }
 
 pub fn run_pack_browse(store: &StorePaths, strict: bool) -> Result<(), SkmError> {
-    let term = Term::stderr();
-    if !term.is_term() {
+    if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
         return Err(SkmError::NotATty);
     }
     store.ensure_initialized()?;
@@ -128,15 +134,19 @@ pub fn run_pack_browse(store: &StorePaths, strict: bool) -> Result<(), SkmError>
 }
 
 pub fn run_pack_ls(store: &StorePaths, json: bool) -> Result<(), SkmError> {
+    store.ensure_initialized()?;
     let packs = list_packs(store)?;
     if json {
         let mut payload = Vec::with_capacity(packs.len());
         for pack in &packs {
-            let skill_count = collect_repo_library_links(store, &pack.name)?.len();
+            let skill_count = collect_pack_skill_ids(store, pack)?.len();
             payload.push(PackJson {
                 name: pack.name.clone(),
                 kind: pack.kind.as_str(),
-                url: pack.url.clone(),
+                url: pack
+                    .url
+                    .as_deref()
+                    .map(crate::store::remote::url::redact_url_userinfo),
                 source_path: pack.source_path.clone(),
                 commit: pack.commit.clone(),
                 skills_root: pack.skills_root.clone(),
@@ -146,7 +156,7 @@ pub fn run_pack_ls(store: &StorePaths, json: bool) -> Result<(), SkmError> {
             });
         }
         let body = serde_json::json!({ "packs": payload });
-        write_json_pretty(&body)?;
+        write_json(&body)?;
         return Ok(());
     }
 
@@ -155,7 +165,7 @@ pub fn run_pack_ls(store: &StorePaths, json: bool) -> Result<(), SkmError> {
     }
 
     for pack in packs {
-        let count = collect_repo_library_links(store, &pack.name)?.len();
+        let count = collect_pack_skill_ids(store, &pack)?.len();
         let kind = pack.kind.as_str();
         let source = pack_source(&pack);
         let pin = pack
@@ -166,7 +176,7 @@ pub fn run_pack_ls(store: &StorePaths, json: bool) -> Result<(), SkmError> {
         let commit = pack
             .commit
             .as_deref()
-            .map(|c| format!(" {}", &c[..c.len().min(7)]))
+            .map(|c| format!(" {}", c.chars().take(7).collect::<String>()))
             .unwrap_or_default();
         println!(
             "{kind} {name}  {source}{commit}  {count} skill{}{pin}",
@@ -180,10 +190,13 @@ pub fn run_pack_ls(store: &StorePaths, json: bool) -> Result<(), SkmError> {
 pub fn run_pack_show(store: &StorePaths, name: &str) -> Result<(), SkmError> {
     validate_store_entry_name(name)?;
     let pack = read_pack(store, name)?;
-    let skills = collect_repo_library_links(store, name)?;
+    let skills = collect_pack_skill_ids(store, &pack)?;
     println!("{} pack `{name}`", pack.kind.as_str());
     if let Some(url) = &pack.url {
-        println!("url: {url}");
+        println!(
+            "url: {}",
+            crate::progress::sanitize_text(&crate::store::remote::url::redact_url_userinfo(url))
+        );
     }
     if let Some(path) = &pack.source_path {
         println!("source: {path}");
@@ -233,11 +246,11 @@ fn ensure_remote_pack(store: &StorePaths, name: &str, verb: &str) -> Result<(), 
     )))
 }
 
-fn pack_source(pack: &PackRegistration) -> &str {
-    pack.url
-        .as_deref()
-        .or(pack.source_path.as_deref())
-        .unwrap_or("-")
+fn pack_source(pack: &PackRegistration) -> String {
+    match pack.url.as_deref() {
+        Some(url) => crate::store::remote::url::redact_url_userinfo(url),
+        None => pack.source_path.as_deref().unwrap_or("-").to_string(),
+    }
 }
 
 #[derive(serde::Serialize)]

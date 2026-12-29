@@ -53,32 +53,30 @@ fn auto_color(stream_is_terminal: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    #![allow(unsafe_code)]
-
-    use std::sync::Mutex;
-
     use super::*;
-
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
+    use crate::test_support::{lock_env, EnvGuard};
 
     #[test]
     fn no_color_disables_styling() {
-        let _lock = ENV_LOCK.lock().unwrap();
+        let _lock = lock_env();
         let _guard = EnvGuard::set("NO_COLOR", "1");
+        let _clicolor = EnvGuard::remove("CLICOLOR");
+        let _force = EnvGuard::remove("CLICOLOR_FORCE");
         assert!(!auto_color(true));
     }
 
     #[test]
     fn clicolor_zero_disables_styling() {
-        let _lock = ENV_LOCK.lock().unwrap();
+        let _lock = lock_env();
         let _no_color = EnvGuard::remove("NO_COLOR");
         let _guard = EnvGuard::set("CLICOLOR", "0");
+        let _force = EnvGuard::remove("CLICOLOR_FORCE");
         assert!(!auto_color(true));
     }
 
     #[test]
     fn auto_respects_terminal_when_env_unset() {
-        let _lock = ENV_LOCK.lock().unwrap();
+        let _lock = lock_env();
         let _no_color = EnvGuard::remove("NO_COLOR");
         let _clicolor = EnvGuard::remove("CLICOLOR");
         let _force = EnvGuard::remove("CLICOLOR_FORCE");
@@ -94,7 +92,7 @@ mod tests {
 
     #[test]
     fn empty_no_color_does_not_disable() {
-        let _lock = ENV_LOCK.lock().unwrap();
+        let _lock = lock_env();
         let _guard = EnvGuard::set("NO_COLOR", "");
         let _clicolor = EnvGuard::remove("CLICOLOR");
         let _force = EnvGuard::remove("CLICOLOR_FORCE");
@@ -103,39 +101,10 @@ mod tests {
 
     #[test]
     fn clicolor_force_enables_when_not_a_tty() {
-        let _lock = ENV_LOCK.lock().unwrap();
+        let _lock = lock_env();
         let _no_color = EnvGuard::remove("NO_COLOR");
         let _clicolor = EnvGuard::remove("CLICOLOR");
         let _force = EnvGuard::set("CLICOLOR_FORCE", "1");
         assert!(auto_color(false));
-    }
-
-    struct EnvGuard {
-        key: &'static str,
-        previous: Option<String>,
-    }
-
-    impl EnvGuard {
-        fn set(key: &'static str, value: &str) -> Self {
-            let previous = std::env::var(key).ok();
-            // SAFETY: test-only; single-threaded unit tests.
-            unsafe { std::env::set_var(key, value) };
-            Self { key, previous }
-        }
-
-        fn remove(key: &'static str) -> Self {
-            let previous = std::env::var(key).ok();
-            unsafe { std::env::remove_var(key) };
-            Self { key, previous }
-        }
-    }
-
-    impl Drop for EnvGuard {
-        fn drop(&mut self) {
-            match &self.previous {
-                Some(value) => unsafe { std::env::set_var(self.key, value) },
-                None => unsafe { std::env::remove_var(self.key) },
-            }
-        }
     }
 }

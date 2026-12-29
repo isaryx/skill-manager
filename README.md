@@ -57,7 +57,7 @@ brew install isaryx/collection/skm
 curl -fsSL https://raw.githubusercontent.com/isaryx/skill-manager/master/scripts/install.sh | bash
 ```
 
-Pin a release with `SKM_VERSION=v0.7.0` or `--version v0.7.0`. Use `--install-dir` for a custom path and `--dry-run` to preview. Unsupported OS or architecture exits with a clear error.
+Pin a release with `SKM_VERSION=v0.8.0` or `--version v0.8.0`. Use `--install-dir` for a custom path and `--dry-run` to preview. Unsupported OS or architecture exits with a clear error.
 
 Other install paths: download a binary from [GitHub Releases](https://github.com/isaryx/skill-manager/releases), build from source with `cargo install --path .`, or run `scripts/check-update.sh` to compare against the latest release. Details in [docs/SPEC.md](docs/SPEC.md).
 
@@ -159,7 +159,7 @@ Global flags: `--verbose` / `-v`, `--store <path>` (env: `SKM_STORE`), `--json`,
 - Use `--json` with `status`, `ls`, `search`, `skill ls`, `skill validate`, `doctor`, and `pack ls`. Structured data stays on stdout; progress and errors go to stderr.
 - With `--json`, a failed command prints one JSON error envelope on stderr (`error.code`, `error.message`, `error.retryable`). Dispatch on `code`, not on `message`.
 - Human stderr prefixes: indented lines for progress, `warning:` for non-fatal issues, `error:` for fatal failures.
-- Use `--dry-run` before `sync`, `pack pull`, `add-profile`, `remove-profile`, or `skill rm`. Non-interactive `skill rm` also requires `--force`.
+- Use `--dry-run` before `sync`, `pack pull`, `add-profile`, `remove-profile`, `skill rm`, or `destroy`. Non-interactive `skill rm` and `destroy` also require `--force`.
 - Exit codes: `0` success, `1` runtime or health-check failure, `2` invalid usage or resolution conflicts.
 
 ```bash

@@ -246,7 +246,7 @@ pub fn interactive_select_store_location(default: &Path) -> Result<PathBuf, SkmE
         ));
     }
 
-    Ok(PathBuf::from(path))
+    Ok(crate::config::expand_tilde(Path::new(path)))
 }
 
 const INIT_AGENTS: &[&str] = &[

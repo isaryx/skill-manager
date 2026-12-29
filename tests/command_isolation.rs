@@ -46,11 +46,7 @@ fn project_sync_requires_project_setup() {
 
     init_project(home.path(), store.path());
 
-    for args in [
-        &["sync"][..],
-        &["add-profile", "work"][..],
-        &["status"][..],
-    ] {
+    for args in [&["sync"][..], &["add-profile", "work"][..], &["status"][..]] {
         with_env(home.path(), store.path())
             .current_dir(bare.path())
             .args(args)
@@ -104,7 +100,10 @@ fn pack_pull_does_not_wire_new_skills_to_agents() {
     )
     .unwrap();
     common::git_init(fixture.path());
-    common::git(fixture.path(), &["config", "user.email", "test@example.com"]);
+    common::git(
+        fixture.path(),
+        &["config", "user.email", "test@example.com"],
+    );
     common::git(fixture.path(), &["config", "user.name", "test"]);
     common::git(fixture.path(), &["add", "."]);
     common::git(fixture.path(), &["commit", "-m", "init", "--quiet"]);

@@ -22,6 +22,8 @@ pub struct MultiSelectItem {
     /// `key` made safe to draw. Sanitizing once here keeps it off the render path.
     display: String,
     note: Option<String>,
+    /// Cached lowercased text matched by search queries.
+    haystack: String,
     /// Whether `note` marks the row as lesser (e.g. a disabled skill), dimming the whole row.
     /// A neutral note set with [`MultiSelectItem::hint`] leaves the row at full brightness.
     dim_row: bool,
@@ -34,10 +36,13 @@ impl MultiSelectItem {
     /// A row identified and labeled by `key`.
     pub fn new(key: impl Into<String>) -> Self {
         let key = key.into();
+        let display = sanitize(&key);
+        let haystack = display.to_lowercase();
         Self {
-            display: sanitize(&key),
+            display,
             key,
             note: None,
+            haystack,
             dim_row: false,
             selectable: true,
             selected: false,
@@ -47,7 +52,9 @@ impl MultiSelectItem {
     /// Parenthesized suffix marking the row as lesser (e.g. `disabled`), which dims the whole
     /// row. Matched by the search query.
     pub fn note(mut self, note: impl Into<String>) -> Self {
-        self.note = Some(sanitize(&note.into()));
+        let note = sanitize(&note.into());
+        self.haystack = format!("{} {}", self.display, note).to_lowercase();
+        self.note = Some(note);
         self.dim_row = true;
         self
     }
@@ -56,7 +63,9 @@ impl MultiSelectItem {
     /// [`MultiSelectItem::note`] it does not dim the row, so a list where every row has one
     /// still reads as a list of equals. Matched by the search query.
     pub fn hint(mut self, hint: impl Into<String>) -> Self {
-        self.note = Some(sanitize(&hint.into()));
+        let note = sanitize(&hint.into());
+        self.haystack = format!("{} {}", self.display, note).to_lowercase();
+        self.note = Some(note);
         self.dim_row = false;
         self
     }
@@ -73,11 +82,8 @@ impl MultiSelectItem {
     }
 
     /// Text the search query matches against — what the user can actually see.
-    fn haystack(&self) -> String {
-        match &self.note {
-            Some(note) => format!("{} {}", self.display, note).to_lowercase(),
-            None => self.display.to_lowercase(),
-        }
+    fn haystack(&self) -> &str {
+        &self.haystack
     }
 }
 
@@ -144,9 +150,13 @@ impl MultiSelect {
 
             // `read_key_raw` surfaces Ctrl-C as a key instead of raising SIGINT, which would
             // skip `Screen`'s teardown and strand the user in the alternate screen.
-            let key = term
-                .read_key_raw()
-                .map_err(|_| SkmError::SelectionCancelled)?;
+            let key = match term.read_key_raw() {
+                Ok(key) => key,
+                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {
+                    return Err(SkmError::SelectionCancelled);
+                }
+                Err(err) => return Err(SkmError::Io(err)),
+            };
 
             match self.state.handle(key) {
                 Step::Continue => {}
@@ -359,17 +369,18 @@ impl State {
             Key::PageUp => self.move_page(false),
             Key::Tab => self.toggle_current(),
             Key::Backspace => {
-                let mut query = self.query.clone();
-                query.pop();
-                self.set_query(query);
+                self.query.pop();
+                self.refilter();
             }
             // Ctrl-U: clear the line, as in a shell.
-            Key::Char('\u{15}') => self.set_query(String::new()),
+            Key::Char('\u{15}') => {
+                self.query.clear();
+                self.refilter();
+            }
             Key::CtrlC => return Step::Cancel,
             Key::Char(c) if !c.is_control() => {
-                let mut query = self.query.clone();
-                query.push(c);
-                self.set_query(query);
+                self.query.push(c);
+                self.refilter();
             }
             _ => {}
         }
@@ -381,6 +392,9 @@ impl State {
     /// Lay out the whole screen. Item rows are padded so the status and hint bar stay pinned
     /// to the bottom regardless of how many rows match.
     fn render(&mut self, width: usize, height: usize) -> Vec<String> {
+        if height == 0 {
+            return Vec::new();
+        }
         let hints = self.hint_lines(width);
 
         // Rows that are not item rows. The search field, status line and hint bar always earn
@@ -450,7 +464,7 @@ impl State {
             let message = format!("  no match for `{}`", self.query);
             lines.push(self.dim(truncate_str(&message, width, "…").as_ref()));
         } else {
-            let content_width = width.saturating_sub(ITEM_GUTTER).max(1);
+            let content_width = width.saturating_sub(ITEM_GUTTER);
             for (row, &index) in self
                 .filtered
                 .iter()
@@ -460,7 +474,11 @@ impl State {
             {
                 let item = &self.items[index];
                 let on_cursor = self.offset + row == self.cursor;
-                lines.push(self.item_line(item, on_cursor, content_width));
+                if content_width == 0 {
+                    lines.push(truncate_str(&item.display, width, "").to_string());
+                } else {
+                    lines.push(self.item_line(item, on_cursor, content_width));
+                }
             }
         }
 
@@ -574,7 +592,7 @@ impl State {
 
     fn dim(&self, text: &str) -> String {
         if self.color {
-            style(text).dim().to_string()
+            style(text).force_styling(true).dim().to_string()
         } else {
             text.to_string()
         }
@@ -582,7 +600,7 @@ impl State {
 
     fn bold(&self, text: &str) -> String {
         if self.color {
-            style(text).bold().to_string()
+            style(text).force_styling(true).bold().to_string()
         } else {
             text.to_string()
         }
@@ -590,7 +608,7 @@ impl State {
 
     fn green(&self, text: &str) -> String {
         if self.color {
-            style(text).green().to_string()
+            style(text).force_styling(true).green().to_string()
         } else {
             text.to_string()
         }
@@ -598,7 +616,7 @@ impl State {
 
     fn cyan(&self, text: &str) -> String {
         if self.color {
-            style(text).cyan().to_string()
+            style(text).force_styling(true).cyan().to_string()
         } else {
             text.to_string()
         }

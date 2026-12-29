@@ -1,7 +1,44 @@
+use std::ffi::OsStr;
 use std::path::Path;
 use std::process::Command;
 
 use crate::error::SkmError;
+use crate::store::remote::url::redact_url_userinfo;
+
+/// Reject git refs/pins that could be parsed as CLI flags, rev expressions, or contain
+/// whitespace/control characters anywhere in the string.
+pub fn validate_git_ref(git_ref: &str) -> Result<(), SkmError> {
+    let invalid = || {
+        SkmError::Usage(format!(
+            "invalid git ref `{}`",
+            crate::progress::sanitize_text(git_ref)
+        ))
+    };
+    if git_ref.is_empty()
+        || git_ref.starts_with('-')
+        || git_ref.starts_with('/')
+        || git_ref.ends_with('/')
+        || git_ref.ends_with('.')
+        || git_ref.contains("..")
+        || git_ref.contains("//")
+        || git_ref.contains("@{")
+        || git_ref.ends_with(".lock")
+        || git_ref.chars().any(|c| {
+            c.is_control()
+                || c.is_whitespace()
+                || matches!(c, '^' | '~' | ':' | '?' | '*' | '[' | '\\')
+        })
+    {
+        return Err(invalid());
+    }
+    if git_ref
+        .split('/')
+        .any(|seg| seg.is_empty() || seg.starts_with('.') || seg.ends_with(".lock"))
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
 
 pub fn git_available() -> bool {
     Command::new("git")
@@ -20,23 +57,24 @@ pub fn require_git() -> Result<(), SkmError> {
 
 pub fn clone_repo(url: &str, dest: &Path, pin: Option<&str>) -> Result<(), SkmError> {
     require_git()?;
-    if dest.exists() {
+    if dest.symlink_metadata().is_ok() {
         return Err(SkmError::Usage(format!(
             "checkout path already exists: {}",
             dest.display()
         )));
     }
 
-    let dest_str = dest.to_str().unwrap_or("");
-    let mut args = vec!["clone", "--quiet"];
+    let mut args: Vec<&OsStr> = vec![OsStr::new("clone"), OsStr::new("--quiet")];
     if let Some(pin) = pin {
-        args.push("--branch");
-        args.push(pin);
+        validate_git_ref(pin)?;
+        args.push(OsStr::new("--branch"));
+        args.push(OsStr::new(pin));
     }
-    args.push(url);
-    args.push(dest_str);
+    args.push(OsStr::new("--"));
+    args.push(OsStr::new(url));
+    args.push(dest.as_os_str());
 
-    run_git(&args, None).map_err(|err| clarify_clone_error(url, err))
+    run_git_os(&args, None).map_err(|err| clarify_clone_error(url, err))
 }
 
 /// Fast-forward the checkout to the latest upstream for its pin (or default branch).
@@ -45,11 +83,12 @@ pub fn update_checkout(checkout: &Path, pin: Option<&str>) -> Result<String, Skm
     match pin {
         None => run_git(&["pull", "--ff-only", "--quiet"], Some(checkout))?,
         Some(pin) => {
+            validate_git_ref(pin)?;
             run_git(&["fetch", "--quiet", "origin"], Some(checkout))?;
-            run_git(&["checkout", "--quiet", pin], Some(checkout))?;
-            if !looks_like_commit(pin) {
+            run_git(&["checkout", "--quiet", pin, "--"], Some(checkout))?;
+            if !looks_like_commit(pin) && !is_tag_ref(checkout, pin) {
                 run_git(
-                    &["pull", "--ff-only", "--quiet", "origin", pin],
+                    &["pull", "--ff-only", "--quiet", "origin", "--", pin],
                     Some(checkout),
                 )?;
             }
@@ -60,24 +99,28 @@ pub fn update_checkout(checkout: &Path, pin: Option<&str>) -> Result<String, Skm
 
 pub fn checkout_default_branch(checkout: &Path) -> Result<(), SkmError> {
     require_git()?;
-    let _ = run_git(&["fetch", "--quiet", "origin"], Some(checkout));
+    run_git(&["fetch", "--quiet", "origin"], Some(checkout))?;
 
     if let Ok(sym) = git_output(
         &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
         Some(checkout),
     ) {
         let branch = sym.trim().strip_prefix("origin/").unwrap_or(sym.trim());
-        run_git(&["checkout", "--quiet", branch], Some(checkout))?;
-        let _ = run_git(
-            &["pull", "--ff-only", "--quiet", "origin", branch],
+        validate_git_ref(branch)?;
+        run_git(&["checkout", "--quiet", branch, "--"], Some(checkout))?;
+        run_git(
+            &["pull", "--ff-only", "--quiet", "origin", "--", branch],
             Some(checkout),
-        );
+        )?;
         return Ok(());
     }
 
     for candidate in ["main", "master"] {
-        if run_git(&["checkout", "--quiet", candidate], Some(checkout)).is_ok() {
-            let _ = run_git(&["pull", "--ff-only", "--quiet"], Some(checkout));
+        if run_git(&["checkout", "--quiet", candidate, "--"], Some(checkout)).is_ok() {
+            run_git(
+                &["pull", "--ff-only", "--quiet", "origin", "--", candidate],
+                Some(checkout),
+            )?;
             return Ok(());
         }
     }
@@ -89,12 +132,9 @@ pub fn checkout_default_branch(checkout: &Path) -> Result<(), SkmError> {
 
 pub fn checkout_ref(checkout: &Path, pin: &str) -> Result<(), SkmError> {
     require_git()?;
+    validate_git_ref(pin)?;
     run_git(&["fetch", "--quiet", "origin"], Some(checkout))?;
-    run_git(&["checkout", "--quiet", pin], Some(checkout))
-}
-
-pub fn pull_ff_only(checkout: &Path) -> Result<String, SkmError> {
-    update_checkout(checkout, None)
+    run_git(&["checkout", "--quiet", pin, "--"], Some(checkout))
 }
 
 pub fn current_commit(checkout: &Path) -> Result<String, SkmError> {
@@ -126,23 +166,34 @@ pub fn path_last_commit(checkout: &Path, path: &Path) -> Result<String, SkmError
     }
 }
 
+fn is_tag_ref(checkout: &Path, pin: &str) -> bool {
+    let tag_ref = format!("refs/tags/{pin}");
+    git_command()
+        .args(["show-ref", "--verify", "--quiet", &tag_ref])
+        .current_dir(checkout)
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
 fn looks_like_commit(pin: &str) -> bool {
-    let pin = pin.trim();
     (7..=40).contains(&pin.len()) && pin.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 fn clarify_clone_error(url: &str, err: SkmError) -> SkmError {
+    let safe_url = redact_url_userinfo(url);
     match err {
         SkmError::GitCommandFailed { command, stderr } => {
             let lower = stderr.to_lowercase();
             let hint = if lower.contains("repository not found") {
-                format!("repository not found or not accessible: {url}")
+                format!("repository not found or not accessible: {safe_url}")
             } else if lower.contains("could not read username")
                 || lower.contains("authentication failed")
             {
-                format!("cannot access repository (not found, private, or auth required): {url}")
+                format!(
+                    "cannot access repository (not found, private, or auth required): {safe_url}"
+                )
             } else {
-                stderr
+                stderr.replace(url, &safe_url)
             };
             SkmError::GitCommandFailed {
                 command,
@@ -153,8 +204,29 @@ fn clarify_clone_error(url: &str, err: SkmError) -> SkmError {
     }
 }
 
+fn git_command() -> Command {
+    let mut cmd = Command::new("git");
+    cmd.args(["-c", "protocol.ext.allow=never"])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ALLOW_PROTOCOL", "https:http:ssh:git:file");
+    cmd
+}
+
+fn format_git_command(args: &[&OsStr]) -> String {
+    let joined: Vec<String> = args
+        .iter()
+        .map(|a| redact_url_userinfo(&a.to_string_lossy()))
+        .collect();
+    format!("git {}", joined.join(" "))
+}
+
 fn run_git(args: &[&str], cwd: Option<&Path>) -> Result<(), SkmError> {
-    let output = Command::new("git")
+    let os_args: Vec<&OsStr> = args.iter().map(|s| OsStr::new(*s)).collect();
+    run_git_os(&os_args, cwd)
+}
+
+fn run_git_os(args: &[&OsStr], cwd: Option<&Path>) -> Result<(), SkmError> {
+    let output = git_command()
         .args(args)
         .current_dir(cwd.unwrap_or(Path::new(".")))
         .output()?;
@@ -162,16 +234,15 @@ fn run_git(args: &[&str], cwd: Option<&Path>) -> Result<(), SkmError> {
         Ok(())
     } else {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        let cmd = format!("git {}", args.join(" "));
         Err(SkmError::GitCommandFailed {
-            command: cmd,
+            command: format_git_command(args),
             stderr,
         })
     }
 }
 
 fn git_output(args: &[&str], cwd: Option<&Path>) -> Result<String, SkmError> {
-    let output = Command::new("git")
+    let output = git_command()
         .args(args)
         .current_dir(cwd.unwrap_or(Path::new(".")))
         .output()?;
@@ -179,9 +250,9 @@ fn git_output(args: &[&str], cwd: Option<&Path>) -> Result<String, SkmError> {
         Ok(String::from_utf8_lossy(&output.stdout).to_string())
     } else {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        let cmd = format!("git {}", args.join(" "));
+        let os_args: Vec<&OsStr> = args.iter().map(|s| OsStr::new(*s)).collect();
         Err(SkmError::GitCommandFailed {
-            command: cmd,
+            command: format_git_command(&os_args),
             stderr,
         })
     }
@@ -206,6 +277,14 @@ mod tests {
         let status = Command::new("git")
             .current_dir(dir)
             .env("PRE_COMMIT_ALLOW_NO_CONFIG", "1")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+            ])
             .args(args)
             .status()
             .expect("git spawn");
@@ -217,6 +296,24 @@ mod tests {
             .unwrap()
             .trim()
             .to_string()
+    }
+
+    #[test]
+    fn validate_git_ref_rejects_option_injection_and_traversal() {
+        assert!(validate_git_ref("main").is_ok());
+        assert!(validate_git_ref("v1.0.0").is_ok());
+        assert!(validate_git_ref("release/1.2").is_ok());
+        assert!(validate_git_ref("--upload-pack=/bin/sh").is_err());
+        assert!(validate_git_ref("-B").is_err());
+        assert!(validate_git_ref("a..b").is_err());
+        assert!(validate_git_ref("").is_err());
+        assert!(validate_git_ref("bad ref").is_err());
+        assert!(validate_git_ref("main\n").is_err());
+        assert!(validate_git_ref(" main").is_err());
+        assert!(validate_git_ref("HEAD@{0}").is_err());
+        assert!(validate_git_ref("HEAD~1").is_err());
+        assert!(validate_git_ref("refs/heads/foo.lock").is_err());
+        assert!(validate_git_ref("a//b").is_err());
     }
 
     #[test]
@@ -246,7 +343,7 @@ mod tests {
         let branch = default_branch(origin.path());
 
         let bare = TempDir::new().unwrap();
-        git(bare.path(), &["init", "--bare", "--quiet"]);
+        git(bare.path(), &["init", "--bare", "--quiet", "--template="]);
         let bare_url = format!("file://{}", bare.path().display());
         git(origin.path(), &["remote", "add", "origin", &bare_url]);
         git(origin.path(), &["push", "-u", "origin", &branch, "--quiet"]);
@@ -255,11 +352,7 @@ mod tests {
         let checkout = checkout_parent.path().join("checkout");
         clone_repo(&bare_url, &checkout, Some(&branch)).unwrap();
 
-        fs::write(
-            checkout.join("skills/a/SKILL.md"),
-            "# local diverge\n",
-        )
-        .unwrap();
+        fs::write(checkout.join("skills/a/SKILL.md"), "# local diverge\n").unwrap();
         git(&checkout, &["config", "user.email", "test@example.com"]);
         git(&checkout, &["config", "user.name", "test"]);
         git(&checkout, &["add", "."]);

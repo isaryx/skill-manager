@@ -24,9 +24,7 @@ const PROJECT_COMMANDS: &[&str] = &[
     "destroy",
 ];
 
-const STORE_COMMANDS: &[&str] = &[
-    "pack", "profile", "skill", "ls", "scan", "search", "doctor",
-];
+const STORE_COMMANDS: &[&str] = &["pack", "profile", "skill", "ls", "scan", "search", "doctor"];
 
 /// Root help with gh-style `PROJECT COMMANDS` / `STORE COMMANDS` sections.
 pub fn apply_grouped_help(mut cmd: Command) -> Command {

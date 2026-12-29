@@ -1,13 +1,14 @@
 use std::path::Path;
 
-use chrono::Utc;
+use jiff::Timestamp;
 
 use crate::config::{PackRegistration, SkillMeta};
 use crate::error::SkmError;
 use crate::store::remote::discover::{find_skills_root, list_repo_skills};
 use crate::store::remote::git::path_last_commit;
-use crate::store::remote::paths::checkout_path_for_reg;
+use crate::store::remote::paths::safe_checkout_path;
 use crate::store::remote::registry::list_repos;
+use crate::store::remote::url::redact_url_userinfo;
 use crate::store::{read_skill_meta, remove_skill_meta, write_meta, StorePaths};
 use crate::util::hash_directory;
 
@@ -28,7 +29,7 @@ pub fn record_remote_skill_sync(
     checkout: &Path,
     mode: RemoteSyncRecord,
 ) -> Result<(), SkmError> {
-    let synced_at = Utc::now().to_rfc3339();
+    let synced_at = Timestamp::now().to_string();
     for (id, skill_path) in skills {
         let commit = path_last_commit(checkout, skill_path)?;
         if mode == RemoteSyncRecord::AfterReconcile {
@@ -52,7 +53,7 @@ pub fn record_remote_skill_sync(
             imported_at,
             transfer: "clone".to_string(),
             repo_name: Some(reg.name.clone()),
-            remote_url: reg.url.clone(),
+            remote_url: reg.url.as_deref().map(redact_url_userinfo),
             commit: Some(commit),
             synced_at: Some(synced_at.clone()),
         };
@@ -67,7 +68,7 @@ pub fn record_all_remote_skill_syncs(
     mode: RemoteSyncRecord,
 ) -> Result<(), SkmError> {
     for reg in list_repos(store)? {
-        let checkout = checkout_path_for_reg(store, &reg);
+        let checkout = safe_checkout_path(store, &reg)?;
         if !checkout.is_dir() {
             continue;
         }

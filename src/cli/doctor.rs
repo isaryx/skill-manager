@@ -50,8 +50,11 @@ fn print_human(report: &Report) {
                 Severity::Info => "INFO".to_string(),
             }
         };
-        println!("  {label}  {}", issue.code);
-        println!("         {}", issue.message);
+        println!("  {label}  {}", crate::progress::sanitize_text(issue.code));
+        println!(
+            "         {}",
+            crate::progress::sanitize_text(&issue.message)
+        );
         println!();
     }
 }

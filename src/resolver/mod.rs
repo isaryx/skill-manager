@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use crate::config::ProfileFile;
 use crate::error::SkmError;
 use crate::store::StorePaths;
-use crate::util::is_path_inside;
+use crate::util::{is_path_inside, validate_store_skill_id};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillPlacement {
@@ -111,12 +111,17 @@ pub fn resolve(
 
     let mut placements = Vec::new();
     for (store_id, name) in store_ids.into_iter().zip(placement_names) {
+        if validate_store_skill_id(&store_id).is_err() {
+            return Err(ResolveError::NotFound(store_id));
+        }
         let source = store.skill_dir(&store_id);
         if !source.is_dir() || !source.join("SKILL.md").is_file() {
             return Err(ResolveError::NotFound(store_id));
         }
 
-        let canonical = source.canonicalize().unwrap_or(source);
+        let canonical = source
+            .canonicalize()
+            .map_err(|_| ResolveError::NotFound(store_id.clone()))?;
         if !is_path_inside(&store_root, &canonical) {
             return Err(ResolveError::EscapesStore(store_id));
         }
@@ -306,14 +311,10 @@ mod tests {
         let store = StorePaths::new(base.path().join("store"));
         init_store_layout(&store).unwrap();
         let skill_dir = store.skill_dir("docx");
-        fs::create_dir_all(&skill_dir).unwrap();
-        fs::write(skill_dir.join("SKILL.md"), "# docx\n").unwrap();
-
         let outside = base.path().join("outside");
         let escaped = outside.join("docx");
         fs::create_dir_all(&escaped).unwrap();
         fs::write(escaped.join("SKILL.md"), "# docx\n").unwrap();
-        fs::remove_dir_all(&skill_dir).unwrap();
         std::os::unix::fs::symlink(&escaped, &skill_dir).unwrap();
 
         let profile = ProfileFile {

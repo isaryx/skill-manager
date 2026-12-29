@@ -97,9 +97,6 @@ fn walk_library_symlink_ids(
         if file_type.is_symlink() {
             ids.push(id.clone());
         } else if file_type.is_dir() {
-            if is_skill_dir(&path) {
-                ids.push(id.clone());
-            }
             walk_library_symlink_ids(&path, &id, ids)?;
         }
     }
@@ -113,11 +110,6 @@ pub fn remove_repo_library_links(store: &StorePaths, repo_name: &str) -> Result<
         let link = store.skill_dir(&id);
         if link.is_symlink() {
             fs::remove_file(&link)?;
-            if let Some(parent) = link.parent() {
-                prune_empty_parents(&store.skill_dir(repo_name), parent);
-            }
-        } else if link.is_dir() {
-            fs::remove_dir_all(&link)?;
             if let Some(parent) = link.parent() {
                 prune_empty_parents(&store.skill_dir(repo_name), parent);
             }
@@ -135,12 +127,13 @@ pub fn remove_repo_library_links(store: &StorePaths, repo_name: &str) -> Result<
 }
 
 fn install_one_symlink(store: &StorePaths, id: &str, target: &Path) -> Result<(), SkmError> {
+    crate::util::validate_store_skill_id(id)?;
     let link_path = store.skill_dir(id);
     let target = target
         .canonicalize()
         .unwrap_or_else(|_| target.to_path_buf());
 
-    if link_path.exists() {
+    if link_path.symlink_metadata().is_ok() {
         if link_path.is_symlink() {
             let current = fs::read_link(&link_path)?;
             let current_abs = if current.is_absolute() {
@@ -252,6 +245,7 @@ mod tests {
 
         let link = store.skill_dir("demo/deploy");
         assert!(link.is_symlink());
+        assert!(fs::read_link(&link).unwrap().is_relative());
         assert!(link.join("SKILL.md").is_file());
     }
 
@@ -285,6 +279,6 @@ mod tests {
             .unwrap();
 
         assert!(store.skill_dir("demo/deploy").is_symlink());
-        assert!(!store.skill_dir("demo/lint").exists());
+        assert!(store.skill_dir("demo/lint").symlink_metadata().is_err());
     }
 }

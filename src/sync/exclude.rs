@@ -13,6 +13,16 @@ const END: &str = "# END skm-managed";
 struct GitWorktree {
     root: PathBuf,
     exclude: PathBuf,
+    /// `None` for the primary worktree (`# BEGIN skm-managed`); `Some(name)` for linked
+    /// worktrees because `$GIT_COMMON_DIR/info/exclude` is shared across all worktrees.
+    block_key: Option<String>,
+}
+
+fn block_markers(block_key: Option<&str>) -> (String, String) {
+    match block_key {
+        Some(key) => (format!("{BEGIN}:{key}"), format!("{END}:{key}")),
+        None => (BEGIN.to_string(), END.to_string()),
+    }
 }
 
 /// Rewrite the managed block to cover `targets`, each an agent skills directory paired with the
@@ -71,14 +81,15 @@ pub(crate) fn sync_local_exclude(
         Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error.into()),
     };
+    let (begin, end) = block_markers(worktree.block_key.as_deref());
     // A block we cannot parse is left exactly as it is, and reconcile carries on. Failing here
     // would strand the caller: the links are the point of the command, the exclude is a
-    // convenience, and `ignore_links = false` already supports wiring without one. The path is
-    // spelled out because in a linked worktree it is under `.git/worktrees/<name>/`, which
-    // nobody guesses.
-    let Ok(updated) = replace_managed_block(&existing, &patterns) else {
+    // convenience, and `ignore_links = false` already supports wiring without one. In linked
+    // worktrees `git rev-parse --git-path info/exclude` resolves to `$GIT_COMMON_DIR/info/exclude`,
+    // which is shared across every worktree.
+    let Ok(updated) = replace_managed_block_with(&existing, &patterns, &begin, &end) else {
         progress::warn(format!(
-            "leaving local git exclude alone: {} has a malformed `{BEGIN}` / `{END}` block. \
+            "leaving local git exclude alone: {} has a malformed `{begin}` / `{end}` block. \
              Fix or delete that block to let skm manage it again; until then store-owned skill \
              links are not excluded from `git add`.",
             worktree.exclude.display()
@@ -91,7 +102,9 @@ pub(crate) fn sync_local_exclude(
 
     if dry_run {
         progress::step("(dry-run) updating local git exclude");
-        let previous: BTreeSet<String> = managed_patterns(&existing).into_iter().collect();
+        let previous: BTreeSet<String> = managed_patterns_with(&existing, &begin, &end)
+            .into_iter()
+            .collect();
         let desired: BTreeSet<String> = patterns.iter().cloned().collect();
         for pattern in previous.difference(&desired) {
             progress::step(format!("(dry-run) exclude - {pattern}"));
@@ -102,10 +115,7 @@ pub(crate) fn sync_local_exclude(
         return Ok(());
     }
 
-    if let Some(parent) = worktree.exclude.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(worktree.exclude, updated)?;
+    crate::util::atomic_write(&worktree.exclude, updated)?;
     progress::step("updating local git exclude");
     Ok(())
 }
@@ -125,13 +135,16 @@ pub(crate) fn tracked_paths(project_root: &Path, paths: &[PathBuf]) -> Vec<PathB
         return Vec::new();
     };
 
-    let relatives: Vec<PathBuf> = paths
+    let pairs: Vec<(PathBuf, PathBuf)> = paths
         .iter()
-        .filter_map(|path| relative_to_worktree(path, &worktree.root))
+        .filter_map(|path| {
+            relative_to_worktree(path, &worktree.root).map(|rel| (path.clone(), rel))
+        })
         .collect();
-    if relatives.is_empty() {
+    if pairs.is_empty() {
         return Vec::new();
     }
+    let relatives: Vec<&PathBuf> = pairs.iter().map(|(_, rel)| rel).collect();
 
     let Ok(output) = Command::new("git")
         .current_dir(&worktree.root)
@@ -153,27 +166,52 @@ pub(crate) fn tracked_paths(project_root: &Path, paths: &[PathBuf]) -> Vec<PathB
         .map(PathBuf::from)
         .collect();
 
-    paths
-        .iter()
-        .filter(|path| {
-            relative_to_worktree(path, &worktree.root)
-                .is_some_and(|relative| tracked.contains(&relative))
-        })
-        .cloned()
+    pairs
+        .into_iter()
+        .filter(|(_, relative)| tracked.contains(relative))
+        .map(|(path, _)| path)
         .collect()
+}
+
+/// Canonicalize the nearest existing ancestor of `path` and rejoin trailing segments without
+/// following a final symlink (e.g. a skill symlink pointing into `$STORE`).
+fn canonicalize_without_following_leaf(path: &Path) -> Option<PathBuf> {
+    if let Some(parent) = path.parent() {
+        let file_name = path.file_name()?;
+        if let Ok(parent_canon) = parent.canonicalize() {
+            return Some(parent_canon.join(file_name));
+        }
+    }
+    let mut missing = Vec::new();
+    let mut cur = path;
+    loop {
+        missing.push(cur.file_name()?.to_os_string());
+        cur = cur.parent()?;
+        if cur.as_os_str().is_empty() {
+            cur = Path::new(".");
+        }
+        if let Ok(mut base) = cur.canonicalize() {
+            for seg in missing.into_iter().rev() {
+                base.push(seg);
+            }
+            return Some(base);
+        }
+    }
 }
 
 /// Worktree-relative path for `path`, or `None` when it is not inside this worktree.
 ///
 /// Lexical `strip_prefix` first so a directory that does not exist yet still matches. Canonical
-/// comparison is the fallback when cwd and `git rev-parse --show-toplevel` disagree by symlink.
+/// ancestor comparison is the fallback when cwd and `git rev-parse --show-toplevel` disagree by
+/// symlink (e.g. macOS `/var` → `/private/var`), without following a final skill symlink out to
+/// the skill store.
 fn relative_to_worktree(path: &Path, worktree_root: &Path) -> Option<PathBuf> {
     if let Ok(relative) = path.strip_prefix(worktree_root) {
         return Some(relative.to_path_buf());
     }
-    let path = path.canonicalize().ok()?;
+    let path_canon = canonicalize_without_following_leaf(path)?;
     let root = worktree_root.canonicalize().ok()?;
-    path.strip_prefix(root).ok().map(PathBuf::from)
+    path_canon.strip_prefix(root).ok().map(PathBuf::from)
 }
 
 fn locate_worktree(project_root: &Path) -> Result<Option<GitWorktree>, SkmError> {
@@ -185,6 +223,8 @@ fn locate_worktree(project_root: &Path) -> Result<Option<GitWorktree>, SkmError>
             "--show-toplevel",
             "--git-path",
             "info/exclude",
+            "--git-dir",
+            "--git-common-dir",
         ])
         .output()
     {
@@ -204,9 +244,22 @@ fn locate_worktree(project_root: &Path) -> Result<Option<GitWorktree>, SkmError>
     let Some(exclude) = lines.next() else {
         return Ok(None);
     };
+    let git_dir = lines.next().map(PathBuf::from);
+    let common_dir = lines.next().map(PathBuf::from);
+    let block_key = match (git_dir, common_dir) {
+        (Some(gd), Some(cd)) if gd != cd => {
+            let name = gd
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "worktree".to_string());
+            Some(name)
+        }
+        _ => None,
+    };
     Ok(Some(GitWorktree {
         root: PathBuf::from(root),
         exclude: PathBuf::from(exclude),
+        block_key,
     }))
 }
 
@@ -216,21 +269,36 @@ fn locate_worktree(project_root: &Path) -> Result<Option<GitWorktree>, SkmError>
 #[derive(Debug)]
 struct MalformedBlock;
 
+#[cfg(test)]
 fn replace_managed_block(existing: &str, patterns: &[String]) -> Result<String, MalformedBlock> {
+    replace_managed_block_with(existing, patterns, BEGIN, END)
+}
+
+fn replace_managed_block_with(
+    existing: &str,
+    patterns: &[String],
+    begin: &str,
+    end: &str,
+) -> Result<String, MalformedBlock> {
+    let eol = if existing.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
     let lines: Vec<&str> = existing.lines().collect();
     let begins: Vec<usize> = lines
         .iter()
         .enumerate()
-        .filter_map(|(index, line)| (*line == BEGIN).then_some(index))
+        .filter_map(|(index, line)| (*line == begin).then_some(index))
         .collect();
     let ends: Vec<usize> = lines
         .iter()
         .enumerate()
-        .filter_map(|(index, line)| (*line == END).then_some(index))
+        .filter_map(|(index, line)| (*line == end).then_some(index))
         .collect();
     let range = match (begins.as_slice(), ends.as_slice()) {
         ([], []) => None,
-        ([start], [end]) if start < end => Some((*start, *end)),
+        ([start], [stop]) if start < stop => Some((*start, *stop)),
         _ => return Err(MalformedBlock),
     };
     if patterns.is_empty() && range.is_none() {
@@ -239,9 +307,9 @@ fn replace_managed_block(existing: &str, patterns: &[String]) -> Result<String, 
 
     let mut kept = Vec::new();
     match range {
-        Some((start, end)) => {
+        Some((start, stop)) => {
             kept.extend_from_slice(&lines[..start]);
-            kept.extend_from_slice(&lines[end + 1..]);
+            kept.extend_from_slice(&lines[stop + 1..]);
         }
         None => kept.extend_from_slice(&lines),
     }
@@ -249,32 +317,33 @@ fn replace_managed_block(existing: &str, patterns: &[String]) -> Result<String, 
         kept.pop();
     }
 
-    let mut output = kept.join("\n");
+    let mut output = kept.join(eol);
     if !patterns.is_empty() {
         if !output.is_empty() {
-            output.push_str("\n\n");
+            output.push_str(eol);
+            output.push_str(eol);
         }
-        output.push_str(BEGIN);
-        output.push('\n');
-        output.push_str(&patterns.join("\n"));
-        output.push('\n');
-        output.push_str(END);
+        output.push_str(begin);
+        output.push_str(eol);
+        output.push_str(&patterns.join(eol));
+        output.push_str(eol);
+        output.push_str(end);
     }
     if !output.is_empty() {
-        output.push('\n');
+        output.push_str(eol);
     }
     Ok(output)
 }
 
-fn managed_patterns(existing: &str) -> Vec<String> {
+fn managed_patterns_with(existing: &str, begin: &str, end: &str) -> Vec<String> {
     let mut managed = false;
     let mut patterns = Vec::new();
     for line in existing.lines() {
-        if line == BEGIN {
+        if line == begin {
             managed = true;
             continue;
         }
-        if managed && line == END {
+        if managed && line == end {
             break;
         }
         if managed && !line.is_empty() {
@@ -302,13 +371,21 @@ fn escape_pattern(path: &Path) -> Option<String> {
     if text.contains('\n') || text.contains('\r') {
         return None;
     }
-    let escaped = text
+    let mut escaped = text
         .replace('\\', "\\\\")
         .replace('[', "\\[")
         .replace('*', "\\*")
         .replace('?', "\\?")
         .replace('#', "\\#")
         .replace('!', "\\!");
+    // Escape trailing spaces so gitignore does not strip them.
+    let trailing_spaces = escaped.len() - escaped.trim_end_matches(' ').len();
+    if trailing_spaces > 0 {
+        escaped.truncate(escaped.len() - trailing_spaces);
+        for _ in 0..trailing_spaces {
+            escaped.push_str("\\ ");
+        }
+    }
     Some(format!("/{escaped}"))
 }
 
@@ -395,5 +472,47 @@ mod tests {
 
         let relative = relative_to_worktree(&link.join(".claude/skills"), &real).unwrap();
         assert_eq!(relative, Path::new(".claude/skills"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn relative_to_worktree_does_not_follow_leaf_skill_symlink() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let real = tmp.path().join("real");
+        let store = tmp.path().join("store");
+        fs::create_dir_all(real.join(".claude/skills")).unwrap();
+        fs::create_dir_all(store.join("docx")).unwrap();
+        let proj_link = tmp.path().join("proj-link");
+        std::os::unix::fs::symlink(&real, &proj_link).unwrap();
+        std::os::unix::fs::symlink(store.join("docx"), real.join(".claude/skills/docx")).unwrap();
+
+        let relative = relative_to_worktree(&proj_link.join(".claude/skills/docx"), &real).unwrap();
+        assert_eq!(relative, Path::new(".claude/skills/docx"));
+    }
+
+    #[test]
+    fn managed_block_preserves_crlf() {
+        let existing = "*.log\r\n";
+        let updated = replace_managed_block(existing, &["/.claude/skills/docx".into()]).unwrap();
+        assert_eq!(
+            updated,
+            "*.log\r\n\r\n# BEGIN skm-managed\r\n/.claude/skills/docx\r\n# END skm-managed\r\n"
+        );
+    }
+
+    #[test]
+    fn worktree_blocks_do_not_clobber_each_other() {
+        let (b1, e1) = block_markers(Some("wt-a"));
+        let (b2, e2) = block_markers(Some("wt-b"));
+        let after_a =
+            replace_managed_block_with("", &["/.claude/skills/a".into()], &b1, &e1).unwrap();
+        let after_b =
+            replace_managed_block_with(&after_a, &["/.claude/skills/b".into()], &b2, &e2).unwrap();
+        assert!(after_b.contains("/.claude/skills/a"));
+        assert!(after_b.contains("/.claude/skills/b"));
+
+        let after_rm_a = replace_managed_block_with(&after_b, &[], &b1, &e1).unwrap();
+        assert!(!after_rm_a.contains("/.claude/skills/a"));
+        assert!(after_rm_a.contains("/.claude/skills/b"));
     }
 }

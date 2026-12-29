@@ -5,7 +5,7 @@
 //! extends it. Profile files are hand-editable, so cycles and over-deep chains are rejected
 //! here rather than trusted to whatever wrote them.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use dialoguer::console::style;
 
@@ -64,7 +64,7 @@ fn flatten(
         root: name,
         root_extends,
         path: Vec::new(),
-        expanded: HashSet::new(),
+        heights: HashMap::new(),
         seen_skills: HashSet::new(),
         flat: Vec::new(),
     };
@@ -75,8 +75,8 @@ fn flatten(
 /// Depth-first walk of the extend graph.
 ///
 /// `path` holds the chain currently being expanded and is what detects cycles: an edge back to
-/// anything already on it closes a loop. `expanded` is only memoization, so a diamond is walked
-/// once instead of once per route.
+/// anything already on it closes a loop. `heights` memoizes each expanded node's maximum subtree
+/// depth so diamond graphs are walked once and depth checks remain order-independent.
 ///
 /// Correctness rests on this being *recursive*: `visit` does not return until the whole subtree
 /// below a profile is expanded, so any route that re-enters that profile meanwhile still finds it
@@ -90,21 +90,19 @@ struct Walk<'a> {
     /// When set, the root's `extends` on disk is ignored in favour of this hypothetical list.
     root_extends: Option<&'a [String]>,
     path: Vec<String>,
-    expanded: HashSet<String>,
+    heights: HashMap<String, usize>,
     seen_skills: HashSet<String>,
     flat: Vec<FlatSkill>,
 }
 
 impl Walk<'_> {
-    fn visit(&mut self, current: &str, parent: Option<&str>) -> Result<(), SkmError> {
+    fn visit(&mut self, current: &str, parent: Option<&str>) -> Result<usize, SkmError> {
         if self.path.iter().any(|seen| seen == current) {
             let mut cycle = self.path.clone();
             cycle.push(current.to_string());
             return Err(SkmError::ExtendCycle(cycle.join(" → ")));
         }
-        // Depth is judged before the `expanded` short-circuit below. Checking it after would
-        // make the verdict depend on which branch `extends` happens to list first: a profile
-        // already expanded via a short route would silently skip the check.
+        // Depth is judged before memoization so the verdict never depends on branch order.
         if self.path.len() > MAX_EXTEND_DEPTH {
             let mut chain = self.path.clone();
             chain.push(current.to_string());
@@ -113,9 +111,19 @@ impl Walk<'_> {
                 chain: chain.join(" → "),
             });
         }
-        // A diamond — two profiles extending a common base — is legal and common.
-        if self.expanded.contains(current) {
-            return Ok(());
+        // A diamond — two profiles extending a common base — is legal and common, but we must
+        // still check `self.path.len() + cached_height` so a non-leaf shared node cannot mask
+        // an over-deep path underneath it.
+        if let Some(&height) = self.heights.get(current) {
+            if self.path.len() + height > MAX_EXTEND_DEPTH {
+                let mut chain = self.path.clone();
+                chain.push(current.to_string());
+                return Err(SkmError::ExtendTooDeep {
+                    limit: MAX_EXTEND_DEPTH,
+                    chain: chain.join(" → "),
+                });
+            }
+            return Ok(height);
         }
 
         let loaded = load_profile(self.store, current);
@@ -155,12 +163,14 @@ impl Walk<'_> {
         };
 
         self.path.push(current.to_string());
+        let mut max_height = 0;
         for target in &targets {
-            self.visit(target, Some(current))?;
+            let child_height = self.visit(target, Some(current))?;
+            max_height = max_height.max(1 + child_height);
         }
         self.path.pop();
-        self.expanded.insert(current.to_string());
-        Ok(())
+        self.heights.insert(current.to_string(), max_height);
+        Ok(max_height)
     }
 }
 
@@ -455,6 +465,7 @@ pub fn profiles_extending(store: &StorePaths, name: &str) -> Result<Vec<String>,
 ///
 /// Extending one of those would close a cycle, so they are not offered as choices at all.
 pub fn extend_candidates(store: &StorePaths, name: &str) -> Result<Vec<String>, SkmError> {
+    let mut cache: HashMap<String, Option<ProfileFile>> = HashMap::new();
     let mut candidates = Vec::new();
     for candidate in list_profiles(store)? {
         if candidate == name {
@@ -462,7 +473,7 @@ pub fn extend_candidates(store: &StorePaths, name: &str) -> Result<Vec<String>, 
         }
         // `flatten_profile` walks the candidate's own graph; if `name` is reachable from it,
         // then `name → candidate` would complete a loop.
-        if !reaches(store, &candidate, name)? {
+        if !reaches(store, &mut cache, &candidate, name) {
             candidates.push(candidate);
         }
     }
@@ -470,23 +481,30 @@ pub fn extend_candidates(store: &StorePaths, name: &str) -> Result<Vec<String>, 
 }
 
 /// Whether `target` is `from` or reachable from it through `extends`.
-fn reaches(store: &StorePaths, from: &str, target: &str) -> Result<bool, SkmError> {
+fn reaches(
+    store: &StorePaths,
+    cache: &mut HashMap<String, Option<ProfileFile>>,
+    from: &str,
+    target: &str,
+) -> bool {
     let mut visited = HashSet::new();
     let mut stack = vec![from.to_string()];
     while let Some(current) = stack.pop() {
         if current == target {
-            return Ok(true);
+            return true;
         }
         if !visited.insert(current.clone()) {
             continue;
         }
         // A broken or unreadable link cannot reach anything; leave reporting to `flatten_profile`.
-        let Ok(profile) = load_profile(store, &current) else {
-            continue;
-        };
-        stack.extend(profile.extends.iter().cloned());
+        let profile = cache
+            .entry(current.clone())
+            .or_insert_with(|| load_profile(store, &current).ok());
+        if let Some(profile) = profile {
+            stack.extend(profile.extends.iter().cloned());
+        }
     }
-    Ok(false)
+    false
 }
 
 #[cfg(test)]
@@ -741,10 +759,11 @@ mod tests {
             verdicts.push(flatten_profile(&store, "root").is_ok());
         }
 
-        assert_eq!(
-            verdicts[0], verdicts[1],
-            "shortcut-first gave {:?}, chain-first gave {:?}",
-            verdicts[0], verdicts[1]
+        assert!(
+            !verdicts[0] && !verdicts[1],
+            "both orderings must reject the over-deep diamond; shortcut-first={:?}, chain-first={:?}",
+            verdicts[0],
+            verdicts[1]
         );
     }
 

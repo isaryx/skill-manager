@@ -8,9 +8,16 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+permissions:
+  contents: read
+
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -18,20 +25,25 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Format
+        if: matrix.os == 'ubuntu-latest'
         run: cargo fmt --check
       - name: Clippy
-        run: cargo clippy -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test
-        run: cargo test
+        run: cargo test --locked
       - name: Validate install scripts
         run: |
-          sudo apt-get update
-          sudo apt-get install -y shellcheck
+          if [[ "${RUNNER_OS}" == "Linux" ]]; then
+            sudo apt-get update
+            sudo apt-get install -y shellcheck
+          fi
           shellcheck -P scripts -x scripts/install.sh scripts/check-update.sh scripts/lib/github-release.sh
           bash -n scripts/install.sh scripts/check-update.sh scripts/lib/github-release.sh
           version=$(awk -F\" '/^version = / { print $2; exit }' Cargo.toml)
           bash scripts/install.sh --dry-run --version "$version"
+          (cd /tmp && bash -s -- --dry-run --version "$version" < "${GITHUB_WORKSPACE}/scripts/install.sh")
           bash scripts/check-update.sh --current "$version" --latest "$version"
+          bash scripts/check-update.sh --current "0.7.0" --latest "0.7.0-alpha.1"
           set +e
           bash scripts/check-update.sh --json --current 0.0.0 --latest "$version" >/tmp/check-update-outdated.json
           update_code=$?

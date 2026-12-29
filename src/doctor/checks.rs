@@ -5,7 +5,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::adapters::get_adapter;
-use crate::db::{list_skills, open_index};
+use crate::db::{list_skills, open_index_readonly};
 use crate::error::SkmError;
 use crate::progress::display_path;
 use crate::resolver::{placement_name_is_disambiguated, resolve, ResolveError};
@@ -18,7 +18,7 @@ use crate::store::{discover_skill_ids, has_skill_meta, StorePaths};
 use crate::sync::{
     is_foreign_occupant, resolve_link_target, tracked_paths, walk_store_owned_symlinks,
 };
-use crate::util::{is_path_inside, is_skill_bundle, is_skill_dir, path_to_store_skill_id};
+use crate::util::{is_path_inside, is_skill_bundle_in, is_skill_dir, path_to_store_skill_id};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -52,6 +52,10 @@ pub struct Issue {
 }
 
 impl Issue {
+    pub(crate) fn error_msg(code: &'static str, message: impl Into<String>) -> Self {
+        Self::error(code, message)
+    }
+
     fn error(code: &'static str, message: impl Into<String>) -> Self {
         Self {
             code,
@@ -152,18 +156,51 @@ pub fn check_index(store: &StorePaths) -> Result<Vec<Issue>, SkmError> {
     let mut issues = Vec::new();
 
     let enabled_on_disk: HashSet<String> = list_enabled_pool_ids(store)?.into_iter().collect();
-    let index_ids: HashSet<String> = list_skills(&open_index(store)?)?
-        .into_iter()
-        .map(|row| row.id)
-        .collect();
+    if !store.index_db().is_file() {
+        if !enabled_on_disk.is_empty() {
+            issues.push(Issue::warn(
+                "index.stale",
+                format!(
+                    "index database is missing; {} skills found on disk (run `skm scan`)",
+                    enabled_on_disk.len()
+                ),
+            ));
+        }
+        return Ok(issues);
+    }
+
+    let conn = match open_index_readonly(store) {
+        Ok(conn) => conn,
+        Err(err) => {
+            issues.push(Issue::warn(
+                "index.stale",
+                format!("index could not be opened: {} (run `skm scan`)", err.leaf()),
+            ));
+            return Ok(issues);
+        }
+    };
+    let index_ids: HashSet<String> = match list_skills(&conn) {
+        Ok(rows) => rows.into_iter().map(|row| row.id).collect(),
+        Err(err) => {
+            issues.push(Issue::warn(
+                "index.stale",
+                format!("index schema is outdated: {} (run `skm scan`)", err.leaf()),
+            ));
+            return Ok(issues);
+        }
+    };
 
     if index_ids != enabled_on_disk {
+        let missing = enabled_on_disk.difference(&index_ids).count();
+        let extra = index_ids.difference(&enabled_on_disk).count();
         issues.push(Issue::warn(
             "index.stale",
             format!(
-                "index lists {} skills; {} found on disk (run `skm scan`)",
+                "index out of sync ({} indexed, {} on disk; {} missing, {} extra; run `skm scan`)",
                 index_ids.len(),
-                enabled_on_disk.len()
+                enabled_on_disk.len(),
+                missing,
+                extra
             ),
         ));
     }
@@ -200,7 +237,7 @@ fn walk_candidate_skill_dirs(
     if dir != store_root
         && dir.is_dir()
         && !is_skill_dir(dir)
-        && !is_skill_bundle(dir)
+        && !is_skill_bundle_in(dir, store_root)
         && dir_has_content(dir)?
     {
         if let Some(id) = path_to_store_skill_id(store_root, dir) {
@@ -302,7 +339,19 @@ pub fn check_profiles(store: &StorePaths) -> Result<Vec<Issue>, SkmError> {
     let disabled = read_disabled_ids(store)?;
 
     for name in list_profiles(store)? {
-        let profile = load_profile(store, &name)?;
+        let profile = match load_profile(store, &name) {
+            Ok(profile) => profile,
+            Err(err) => {
+                issues.push(
+                    Issue::error(
+                        "profile.invalid",
+                        format!("profile `{name}` could not be loaded: {}", err.leaf()),
+                    )
+                    .with_profile(&name),
+                );
+                continue;
+            }
+        };
 
         // Doctor reports rather than aborts, so a broken graph becomes an issue, not an error.
         // It also means `profile.empty` below can only be judged when flattening succeeded.
@@ -382,13 +431,15 @@ pub fn check_config(store: &StorePaths, selected: &SelectedSetup) -> Vec<Issue> 
     }
 
     for name in &selected.setup.profile.active {
-        if !store.profile_file(name).is_file() {
+        if crate::util::validate_profile_name(name).is_err() || !store.profile_file(name).is_file()
+        {
             issues.push(
                 Issue::error(
                     "config.active_profile_not_found",
                     format!(
-                        "active profile `{name}` not found in store; run `skm profile ls` or \
-                         `skm add-profile <profile>`"
+                        "active profile `{}` not found in store; run `skm profile ls` or \
+                         `skm add-profile <profile>`",
+                        crate::progress::sanitize_text(name)
                     ),
                 )
                 .with_profile(name),
@@ -413,43 +464,41 @@ pub fn check_links(
 ) -> Result<Vec<Issue>, SkmError> {
     let mut issues = Vec::new();
 
-    let profile = match load_merged_flattened_profile(store, active_profiles) {
-        Ok(profile) => profile,
-        Err(_) => return Ok(issues),
-    };
     let active_label = active_profiles.join(", ");
-
     let disabled = read_disabled_ids(store)?;
-    let placements = match resolve(&profile, store, &disabled) {
-        Ok(placements) => placements,
-        Err(ResolveError::Conflict(name)) => {
-            issues.push(
-                Issue::error(
-                    "profile.resolve_conflict",
-                    format!(
-                        "active profile `{active_label}` has resolve conflict for `{name}`; \
-                         run `skm profile show` to see which skills collide"
-                    ),
-                )
-                .with_profile(&active_label)
-                .with_placement(name),
-            );
-            return Ok(issues);
-        }
-        Err(ResolveError::NotFound(_)) | Err(ResolveError::EmptyProfile) => return Ok(issues),
-        Err(ResolveError::EscapesStore(id)) => {
-            issues.push(
-                Issue::error(
-                    "skill.symlink_in_tree",
-                    format!(
-                        "active profile `{active_label}` references skill `{id}` whose path escapes the store"
-                    ),
-                )
-                .with_profile(&active_label)
-                .with_skill(id),
-            );
-            return Ok(issues);
-        }
+    let placements = match load_merged_flattened_profile(store, active_profiles) {
+        Ok(profile) => match resolve(&profile, store, &disabled) {
+            Ok(placements) => placements,
+            Err(ResolveError::Conflict(name)) => {
+                issues.push(
+                    Issue::error(
+                        "profile.resolve_conflict",
+                        format!(
+                            "active profile `{active_label}` has resolve conflict for `{name}`; \
+                             run `skm profile show` to see which skills collide"
+                        ),
+                    )
+                    .with_profile(&active_label)
+                    .with_placement(name),
+                );
+                Vec::new()
+            }
+            Err(ResolveError::NotFound(_)) | Err(ResolveError::EmptyProfile) => Vec::new(),
+            Err(ResolveError::EscapesStore(id)) => {
+                issues.push(
+                    Issue::error(
+                        "skill.symlink_in_tree",
+                        format!(
+                            "active profile `{active_label}` references skill `{id}` whose path escapes the store"
+                        ),
+                    )
+                    .with_profile(&active_label)
+                    .with_skill(id),
+                );
+                Vec::new()
+            }
+        },
+        Err(_) => Vec::new(),
     };
 
     for placement in &placements {
@@ -471,7 +520,10 @@ pub fn check_links(
         }
     }
 
-    let desired_names: HashSet<&str> = placements.iter().map(|p| p.name.as_str()).collect();
+    let desired_map: std::collections::HashMap<&str, &Path> = placements
+        .iter()
+        .map(|p| (p.name.as_str(), p.source.as_path()))
+        .collect();
     let store_root = store.canonical_root();
 
     // Links are collected across every agent so the tracked-file check below costs one `git
@@ -530,15 +582,35 @@ pub fn check_links(
                 return Ok(());
             }
 
-            if !desired_names.contains(rel.as_str()) {
-                issues.push(
-                    Issue::info(
-                        "link.extra",
-                        format!("symlink `{rel}` is not in the active profiles"),
-                    )
-                    .with_path(display_path(path))
-                    .with_agent(agent),
-                );
+            match desired_map.get(rel.as_str()) {
+                Some(want) => {
+                    if let Ok(want_canon) = want.canonicalize() {
+                        if resolved != want_canon {
+                            issues.push(
+                                Issue::warn(
+                                    "link.stale",
+                                    format!(
+                                        "symlink `{rel}` in {agent}'s skills directory points to the wrong skill (run `skm sync`)"
+                                    ),
+                                )
+                                .with_path(display_path(path))
+                                .with_agent(agent),
+                            );
+                        }
+                    }
+                }
+                None => {
+                    if !placements.is_empty() {
+                        issues.push(
+                            Issue::info(
+                                "link.extra",
+                                format!("symlink `{rel}` is not in the active profiles"),
+                            )
+                            .with_path(display_path(path))
+                            .with_agent(agent),
+                        );
+                    }
+                }
             }
 
             Ok(())
@@ -567,13 +639,29 @@ pub fn check_links(
 }
 
 pub fn check_remotes(store: &StorePaths) -> Result<Vec<Issue>, SkmError> {
-    use crate::store::remote::checkout_path_for_reg;
+    use crate::store::remote::paths::safe_checkout_path;
     use crate::store::remote::registry::list_repos;
     use crate::store::remote::update::skill_count_for_repo;
 
     let mut issues = Vec::new();
     for reg in list_repos(store)? {
-        let checkout = checkout_path_for_reg(store, &reg);
+        let checkout = match safe_checkout_path(store, &reg) {
+            Ok(checkout) => checkout,
+            Err(err) => {
+                issues.push(
+                    Issue::error(
+                        "remote.checkout_invalid",
+                        format!(
+                            "registered remote `{}` has invalid checkout: {}",
+                            reg.name,
+                            err.leaf()
+                        ),
+                    )
+                    .with_skill(reg.name.clone()),
+                );
+                continue;
+            }
+        };
         let checkout = checkout.canonicalize().unwrap_or(checkout);
         if !checkout.is_dir() {
             issues.push(
@@ -643,7 +731,22 @@ pub fn check_remotes(store: &StorePaths) -> Result<Vec<Issue>, SkmError> {
             if !skill_path.starts_with(&checkout) {
                 continue;
             }
-            let meta = read_skill_meta(store, &id)?;
+            let meta = match read_skill_meta(store, &id) {
+                Ok(meta) => meta,
+                Err(err) => {
+                    issues.push(
+                        Issue::warn(
+                            "remote.sync_meta_invalid",
+                            format!(
+                                "remote skill `{id}` metadata could not be read: {}",
+                                err.leaf()
+                            ),
+                        )
+                        .with_skill(id.clone()),
+                    );
+                    continue;
+                }
+            };
             let Some(meta) = meta else {
                 issues.push(
                     Issue::info(
@@ -674,7 +777,19 @@ pub fn check_remotes(store: &StorePaths) -> Result<Vec<Issue>, SkmError> {
                     continue;
                 }
             };
-            let current = path_last_commit(&checkout, &skill_path)?;
+            let current = match path_last_commit(&checkout, &skill_path) {
+                Ok(current) => current,
+                Err(err) => {
+                    issues.push(
+                        Issue::warn(
+                            "remote.git_error",
+                            format!("could not inspect git history for `{id}`: {}", err.leaf()),
+                        )
+                        .with_skill(id.clone()),
+                    );
+                    continue;
+                }
+            };
             if recorded != current {
                 issues.push(
                     Issue::warn(
@@ -974,5 +1089,27 @@ mod tests {
         assert!(disambiguated
             .iter()
             .any(|issue| issue.placement.as_deref() == Some("engineering__code-review")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn check_skills_on_disk_accepts_remote_pack_symlink_into_skm_remotes() {
+        let tmp = TempDir::new().unwrap();
+        let store = StorePaths::new(tmp.path().to_path_buf());
+        init_store_layout(&store).unwrap();
+
+        let remote_skill = store.skm_dir().join("remotes/owner/repo/skills/deploy");
+        fs::create_dir_all(&remote_skill).unwrap();
+        fs::write(remote_skill.join("SKILL.md"), "# deploy").unwrap();
+
+        let pack_dir = store.skill_dir("team");
+        fs::create_dir_all(&pack_dir).unwrap();
+        std::os::unix::fs::symlink(&remote_skill, pack_dir.join("deploy")).unwrap();
+
+        let issues = check_skills_on_disk(&store).unwrap();
+        assert!(
+            issues.is_empty(),
+            "remote pack dir containing symlink into .skm/remotes should not warn: {issues:?}"
+        );
     }
 }

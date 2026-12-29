@@ -26,11 +26,13 @@ fn write_valid_skill(dir: &std::path::Path, name: &str) {
 
 #[test]
 fn skill_validate_reports_invalid_frontmatter() {
+    let home = TempDir::new().unwrap();
+    let store = TempDir::new().unwrap();
     let dir = TempDir::new().unwrap();
     write_invalid_skill(dir.path(), "demo");
 
     let skill = dir.path().join("demo");
-    skm()
+    with_env(home.path(), store.path())
         .args(["skill", "validate"])
         .arg(&skill)
         .assert()
@@ -42,11 +44,13 @@ fn skill_validate_reports_invalid_frontmatter() {
 
 #[test]
 fn skill_validate_succeeds_for_valid_skill() {
+    let home = TempDir::new().unwrap();
+    let store = TempDir::new().unwrap();
     let dir = TempDir::new().unwrap();
     write_valid_skill(dir.path(), "demo");
 
     let skill = dir.path().join("demo");
-    skm()
+    with_env(home.path(), store.path())
         .args(["skill", "validate"])
         .arg(&skill)
         .assert()
@@ -56,11 +60,13 @@ fn skill_validate_succeeds_for_valid_skill() {
 
 #[test]
 fn skill_validate_json_output_for_ci() {
+    let home = TempDir::new().unwrap();
+    let store = TempDir::new().unwrap();
     let dir = TempDir::new().unwrap();
     write_invalid_skill(dir.path(), "demo");
 
     let skill = dir.path().join("demo");
-    let output = skm()
+    let output = with_env(home.path(), store.path())
         .args(["skill", "validate", "--json"])
         .arg(&skill)
         .assert()
@@ -161,4 +167,31 @@ fn sync_strict_fails_on_invalid_store_skill() {
         .assert()
         .failure()
         .stderr(predicate::str::contains("skill spec validation failed"));
+}
+
+#[test]
+fn skill_validate_accepts_dot_and_skill_md_with_crlf_bom() {
+    let home = TempDir::new().unwrap();
+    let store = TempDir::new().unwrap();
+    let dir = TempDir::new().unwrap();
+    let skill = dir.path().join("2fa-helper");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "\u{feff}---\r\nname: 2fa-helper\r\ndescription: Helps verify 2FA codes.\r\n---\r\n# 2fa\r\n",
+    )
+    .unwrap();
+
+    for target in [".", "SKILL.md"] {
+        let output = with_env(home.path(), store.path())
+            .current_dir(&skill)
+            .args(["skill", "validate", "--json", target])
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        let json: Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(json["valid"], true, "target={target} json={json}");
+    }
 }

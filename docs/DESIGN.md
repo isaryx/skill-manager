@@ -1,6 +1,6 @@
 # Design
 
-**CLI:** `skm` · **Version:** 0.7.0 · User behavior: [SPEC.md](SPEC.md)
+**CLI:** `skm` · **Version:** 0.8.0 · User behavior: [SPEC.md](SPEC.md)
 
 Contributor-facing architecture. CLI conventions: [../guides/cli-guidelines.md](../guides/cli-guidelines.md).
 
@@ -118,7 +118,7 @@ Agent skill dirs are **flat**. `resolver::assign_placement_names`:
 - Unique leaf → leaf name (`engineering/tdd` → `tdd`)
 - Colliding leaves → `__` between segments (`a/tdd` + `b/tdd` → `a__tdd`, `b__tdd`)
 - Duplicate store IDs in one profile → error
-- Disabled skills filtered before naming and existence check; empty result after filter is allowed in resolver (`use-profiles` still rejects a profile with zero skill entries)
+- Disabled skills filtered before naming and existence check; empty result after filter is allowed in resolver (`use-profiles` rejects a selection whose flattened skill set is empty)
 
 ---
 
@@ -155,7 +155,7 @@ progress.rs   stderr steps and warnings (`step`, `warn`); colored +/- on TTY
 
 ### Interactive TUI (`src/tui/`)
 
-`tui::MultiSelect` is the searchable checkbox list behind `profile setup` and `skill setup`
+`tui::MultiSelect` is the searchable checkbox list behind `profile setup`, `profile extend`, `skill setup`, `use-profiles`, `use-agents`, `init` (interactive agent selection), and `pack browse`
 (keys and modes: [SPEC.md](SPEC.md#interactive-picker)). Built on `console` (already a
 `dialoguer` dependency) rather than a TUI framework.
 
@@ -353,7 +353,7 @@ Keep gitignore/exclude logic in `sync/`, called from `reconcile` (and from agent
 Two invariants worth keeping when touching `sync/exclude.rs`:
 
 - **Anchor every pattern** with a leading `/`. An unanchored pattern with no separator matches at every depth. Today's adapters all nest two segments deep so the interior separator is already there, but that is an adapter property, not a guarantee of this module.
-- **Degrade, never block.** The exclude is a convenience and the links are the command, so anything this module cannot do — a block it cannot parse, a path gitignore cannot express — is a `progress::warn` and a `return Ok(())`, not an error. `ignore_links = false` already supports wiring with no exclude at all, so refusing to wire would be inconsistent with the feature's own opt-out. Warnings that name a file must print its absolute path: in a linked worktree the exclude is under `.git/worktrees/<name>/`. Empty patterns mean "remove the block" only for that opt-out. A command whose targets all sit outside the worktree (typical `--user`) must leave an existing block alone.
+- **Degrade, never block.** The exclude is a convenience and the links are the command, so anything this module cannot do — a block it cannot parse, a path gitignore cannot express — is a `progress::warn` and a `return Ok(())`, not an error. `ignore_links = false` already supports wiring with no exclude at all, so refusing to wire would be inconsistent with the feature's own opt-out. Warnings that name a file must print its absolute path: in a linked worktree `info/exclude` lives under `$GIT_COMMON_DIR/info/exclude` and is shared across worktrees (each linked worktree uses a keyed block `# BEGIN skm-managed:<name>`). Empty patterns mean "remove the block" only for that opt-out. A command whose targets all sit outside the worktree (typical `--user`) must leave an existing block alone.
 
 ---
 
@@ -374,6 +374,8 @@ Two invariants worth keeping when touching `sync/exclude.rs`:
 | 0.5.1 | Shipped | `repo rm` / `pin` / `browse`, `import github:…`, GitLab URLs, per-skill sync meta |
 | 0.6.0 | Shipped | Drop legacy setup config shims (`agent`, string `active`, `codex` alias) |
 | 0.7.0 | Shipped | Pack CLI (`skm pack …`), `.skm/packs/` registry, default `pack import` copy, `sync` without pull |
+| 0.7.1–0.7.3 | Shipped | Remote checkout separation, `antigravity` agent, fixes and polish |
+| 0.8.0 | Shipped | Security hardening, dependency updates (`serde-saphyr`, `jiff`, `rusqlite 0.41`), read-only doctor/validate, test suite hardening |
 | Later | — | Windows binary, Tier 2 agents, `freeze`, variants, skill groups |
 
 ---

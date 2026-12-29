@@ -7,8 +7,8 @@ use crate::adapters::{
 };
 use crate::cli::{unique_agent_ids, Agent};
 use crate::config::{
-    default_setup, default_store_root, project_setup_path, read_app_config, read_setup,
-    try_read_app_config, write_app_config, write_setup,
+    default_setup, default_store_root, expand_tilde, project_setup_path, read_app_config,
+    read_setup, try_read_app_config, write_app_config, write_setup,
 };
 use crate::error::SkmError;
 use crate::progress::{self, display_path};
@@ -28,7 +28,13 @@ pub fn run_init(
     }
 
     let agents = resolve_init_agents(agents, &cwd)?;
-    let store_path = resolve_store_location(cli_store)?;
+    let (store_path, from_interactive_pick) = resolve_store_location(cli_store)?;
+
+    progress::step(format!(
+        "validating skills directories for {}",
+        agents.join(", ")
+    ));
+    confirm_agent_skills_dirs_if_nonempty(&agents, &cwd, accept_existing_skills)?;
 
     match inspect_store_path(&store_path).map_err(|e| e.op("inspecting skill store"))? {
         StoreState::Absent => {
@@ -53,22 +59,20 @@ pub fn run_init(
 
     let store = prepare_store(&store_path).map_err(|e| e.op("preparing skill store"))?;
 
-    if explicit_app_config_write(cli_store.is_some()) {
+    if should_write_app_config(cli_store.is_some() || from_interactive_pick)? {
         progress::step("saving store config");
         write_app_config(store.root())?;
     }
 
-    progress::step(format!(
-        "validating skills directories for {}",
-        agents.join(", ")
-    ));
-    confirm_agent_skills_dirs_if_nonempty(&agents, &cwd, accept_existing_skills)?;
-
     progress::step("writing .skm.toml");
     let setup = if setup_path.is_file() && force {
-        let mut existing = read_setup(&setup_path).map_err(|e| e.op("reading config file"))?;
-        set_setup_agents(&mut existing, &agents)?;
-        existing
+        match read_setup(&setup_path) {
+            Ok(mut existing) => {
+                set_setup_agents(&mut existing, &agents)?;
+                existing
+            }
+            Err(_) => default_setup(&agents),
+        }
     } else {
         default_setup(&agents)
     };
@@ -77,26 +81,36 @@ pub fn run_init(
     Ok(())
 }
 
-fn resolve_store_location(cli_store: Option<&Path>) -> Result<PathBuf, SkmError> {
+fn resolve_store_location(cli_store: Option<&Path>) -> Result<(PathBuf, bool), SkmError> {
     if let Some(path) = cli_store {
-        return Ok(path.to_path_buf());
+        return Ok((expand_tilde(path), false));
     }
 
     if let Ok(env) = std::env::var("SKM_STORE") {
         if !env.is_empty() {
-            return Ok(PathBuf::from(env));
+            return Ok((expand_tilde(Path::new(&env)), false));
         }
     }
 
     if let Some(config) = try_read_app_config() {
-        return Ok(config.store.path);
+        return Ok((expand_tilde(&config.store.path), false));
     }
 
-    interactive_select_store_location(&default_store_root()?)
+    Ok((
+        interactive_select_store_location(&default_store_root()?)?,
+        true,
+    ))
 }
 
-fn explicit_app_config_write(explicit: bool) -> bool {
-    explicit || read_app_config().is_err()
+fn should_write_app_config(explicit: bool) -> Result<bool, SkmError> {
+    if explicit {
+        return Ok(true);
+    }
+    match read_app_config() {
+        Ok(_) => Ok(false),
+        Err(SkmError::AppConfigNotFound(_)) => Ok(true),
+        Err(err) => Err(err),
+    }
 }
 
 /// The agents to place into: whatever `--agent` named, or an interactive pick.

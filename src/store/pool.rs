@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use chrono::Utc;
+use jiff::Timestamp;
 
 use crate::config::{PackKind, SkillMeta};
 use crate::db::rebuild_from_store;
@@ -9,8 +9,8 @@ use crate::error::SkmError;
 use crate::store::packs::registry::{new_local_pack, read_pack, resolve_pack_name, write_pack};
 use crate::store::{discover_skill_ids, write_meta, StorePaths};
 use crate::util::{
-    copy_dir_all, hash_directory, is_skill_dir, is_skill_tree, skill_id::qualify_skill_id,
-    validate_store_entry_name,
+    copy_dir_all, ensure_no_symlinks, hash_directory, is_skill_dir, is_skill_tree,
+    skill_id::qualify_skill_id, validate_store_entry_name,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,29 +62,52 @@ pub fn add_skill(
     };
 
     let dest = store.skill_dir(&store_id);
-    if dest.exists() {
+    if dest.symlink_metadata().is_ok() {
         return Err(SkmError::DestinationExists(dest));
     }
 
     match mode {
-        TransferMode::Copy => copy_dir_all(source, &dest)?,
-        TransferMode::Move => fs::rename(source, &dest)?,
+        TransferMode::Copy => {
+            if let Err(err) = copy_dir_all(source, &dest) {
+                let _ = fs::remove_dir_all(&dest);
+                return Err(err);
+            }
+        }
+        TransferMode::Move => {
+            ensure_no_symlinks(source)?;
+            fs::rename(source, &dest)?;
+        }
     }
 
-    write_skill_meta(
-        store,
-        crate::store::meta_owner_id(&store_id),
-        &source_path,
-        &dest,
-        mode,
-        pack_name.as_deref(),
-    )?;
+    let finalize = (|| -> Result<(), SkmError> {
+        write_skill_meta(
+            store,
+            crate::store::meta_owner_id(&store_id),
+            &source_path,
+            &dest,
+            mode,
+            pack_name.as_deref(),
+        )?;
 
-    if let Some(pack) = &pack_name {
-        register_local_pack_if_missing(store, pack, &source_path, mode)?;
+        if let Some(pack) = &pack_name {
+            register_local_pack_if_missing(store, pack, &source_path, mode)?;
+        }
+
+        rebuild_from_store(store)?;
+        Ok(())
+    })();
+
+    if let Err(err) = finalize {
+        match mode {
+            TransferMode::Copy => {
+                let _ = fs::remove_dir_all(&dest);
+            }
+            TransferMode::Move => {
+                let _ = fs::rename(&dest, source);
+            }
+        }
+        return Err(err);
     }
-
-    rebuild_from_store(store)?;
     Ok(store_id)
 }
 
@@ -107,58 +130,73 @@ pub fn add_skill_tree(
         .to_string_lossy()
         .into_owned();
 
-    validate_store_entry_name(&default_name)?;
     let source_path = fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf());
     let source_hint = source_path.to_string_lossy();
     let pack_name = match pack {
-        Some(name) => resolve_pack_name(
-            store,
-            PackKind::Local,
-            &source_hint,
-            name,
-            Some(name),
-        )?,
-        None => resolve_pack_name(
-            store,
-            PackKind::Local,
-            &source_hint,
-            &default_name,
-            None,
-        )?,
+        Some(name) => resolve_pack_name(store, PackKind::Local, &source_hint, name, Some(name))?,
+        None => {
+            validate_store_entry_name(&default_name)?;
+            resolve_pack_name(store, PackKind::Local, &source_hint, &default_name, None)?
+        }
     };
 
     let dest = store.skill_dir(&pack_name);
-    if dest.exists() {
+    if dest.symlink_metadata().is_ok() {
         return Err(SkmError::DestinationExists(dest));
     }
 
     match mode {
-        TransferMode::Copy => copy_dir_all(source, &dest)?,
-        TransferMode::Move => fs::rename(source, &dest)?,
+        TransferMode::Copy => {
+            if let Err(err) = copy_dir_all(source, &dest) {
+                let _ = fs::remove_dir_all(&dest);
+                return Err(err);
+            }
+        }
+        TransferMode::Move => {
+            ensure_no_symlinks(source)?;
+            fs::rename(source, &dest)?;
+        }
     }
 
-    let meta = import_meta(&source_path, &dest, mode, true, Some(&pack_name))?;
-    write_meta(
-        store,
-        crate::store::meta_owner_id(&pack_name),
-        &toml::to_string_pretty(&meta)?,
-    )?;
+    let finalize = (|| -> Result<Vec<String>, SkmError> {
+        let meta = import_meta(&source_path, &dest, mode, true, Some(&pack_name))?;
+        write_meta(
+            store,
+            crate::store::meta_owner_id(&pack_name),
+            &toml::to_string_pretty(&meta)?,
+        )?;
 
-    register_local_pack_if_missing(store, &pack_name, &source_path, mode)?;
+        register_local_pack_if_missing(store, &pack_name, &source_path, mode)?;
 
-    rebuild_from_store(store)?;
+        rebuild_from_store(store)?;
 
-    let prefix = format!("{pack_name}/");
-    let skill_ids: Vec<String> = discover_skill_ids(store)?
-        .into_iter()
-        .filter(|id| id == &pack_name || id.starts_with(&prefix))
-        .collect();
+        let prefix = format!("{pack_name}/");
+        let skill_ids: Vec<String> = discover_skill_ids(store)?
+            .into_iter()
+            .filter(|id| id == &pack_name || id.starts_with(&prefix))
+            .collect();
 
-    if skill_ids.is_empty() {
-        return Err(SkmError::EmptySkillBundle(source.to_path_buf()));
+        if skill_ids.is_empty() {
+            return Err(SkmError::EmptySkillBundle(source.to_path_buf()));
+        }
+
+        Ok(skill_ids)
+    })();
+
+    match finalize {
+        Ok(skill_ids) => Ok(skill_ids),
+        Err(err) => {
+            match mode {
+                TransferMode::Copy => {
+                    let _ = fs::remove_dir_all(&dest);
+                }
+                TransferMode::Move => {
+                    let _ = fs::rename(&dest, source);
+                }
+            }
+            Err(err)
+        }
     }
-
-    Ok(skill_ids)
 }
 
 fn register_local_pack_if_missing(
@@ -173,7 +211,7 @@ fn register_local_pack_if_missing(
     };
     if let Ok(mut reg) = read_pack(store, pack_name) {
         if reg.is_local() {
-            reg.updated_at = Utc::now().to_rfc3339();
+            reg.updated_at = Timestamp::now().to_string();
             write_pack(store, &reg)?;
         }
         return Ok(());
@@ -182,7 +220,7 @@ fn register_local_pack_if_missing(
         pack_name,
         source_path.to_string_lossy(),
         transfer,
-        Utc::now().to_rfc3339(),
+        Timestamp::now().to_string(),
     );
     write_pack(store, &reg)
 }
@@ -202,7 +240,7 @@ fn import_meta(
         },
         path: source_path.to_string_lossy().into_owned(),
         hash: hash_directory(dest)?,
-        imported_at: Utc::now().to_rfc3339(),
+        imported_at: Timestamp::now().to_string(),
         transfer: match mode {
             TransferMode::Copy => "copy",
             TransferMode::Move => "move",
@@ -316,8 +354,8 @@ fn prune_empty_parents(store_root: &Path, removed: &Path) {
 mod tests {
     use super::*;
     use crate::error::SkmError;
-    use crate::store::{init_store_layout, StorePaths};
     use crate::store::packs::paths::pack_registry_file;
+    use crate::store::{init_store_layout, StorePaths};
     use tempfile::TempDir;
 
     #[test]
@@ -383,5 +421,23 @@ mod tests {
                 "other-repo/deploy".to_string()
             ]
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn add_skill_move_rejects_symlink_in_skill_tree() {
+        let store_tmp = TempDir::new().unwrap();
+        let store = StorePaths::new(store_tmp.path().to_path_buf());
+        init_store_layout(&store).unwrap();
+
+        let src_tmp = TempDir::new().unwrap();
+        let src = src_tmp.path().join("demo");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("SKILL.md"), "# demo").unwrap();
+        std::os::unix::fs::symlink(src_tmp.path().join("outside"), src.join("escape")).unwrap();
+
+        let err = add_skill(&store, &src, TransferMode::Move, None, None).unwrap_err();
+        assert!(matches!(err, SkmError::SymlinkInSkillTree(_)));
+        assert!(src.is_dir(), "rejected move should leave source in place");
     }
 }

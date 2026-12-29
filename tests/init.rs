@@ -134,7 +134,8 @@ fn init_force_preserves_active_profile() {
     init_project(home.path(), store.path());
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -350,7 +351,8 @@ fn setup_agents_preserves_active_profile() {
     init_project(home.path(), store.path());
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("demo").to_str().unwrap(),
             "--copy",
         ])
@@ -382,7 +384,8 @@ fn setup_agents_does_not_persist_on_sync_failure() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -417,7 +420,8 @@ fn setup_agents_cleans_up_old_agent_symlinks() {
     init_project(home.path(), store.path());
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -469,6 +473,16 @@ fn init_dedupes_duplicate_agents_in_config() {
     activate_docx(home.path(), store.path());
 
     assert!(agent_link(home.path(), ".agents", "docx").is_symlink());
+    let output = with_env(home.path(), store.path())
+        .args(["status", "--json"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let json: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(json["agents"].as_array().unwrap().len(), 1);
+    assert_eq!(json["agents"][0]["agent"], "generic");
 }
 
 #[test]
@@ -498,7 +512,8 @@ fn generic_agent_places_into_agents_skills() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -545,7 +560,8 @@ fn copilot_cli_places_symlinks_under_github_skills() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -575,7 +591,8 @@ fn gemini_cli_places_symlinks_under_gemini_skills() {
         .success();
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -609,7 +626,8 @@ fn antigravity_places_symlinks_under_agents_skills_and_gemini_config_for_user() 
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])

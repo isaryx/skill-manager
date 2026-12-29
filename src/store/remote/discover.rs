@@ -1,7 +1,10 @@
 use std::path::{Path, PathBuf};
 
 use crate::error::SkmError;
-use crate::util::{discover_all_skill_dirs, is_path_inside, is_skill_dir, list_immediate_skill_dirs};
+use crate::util::{
+    discover_all_skill_dirs_checked, is_path_inside, is_skill_dir, list_immediate_skill_dirs,
+    validate_store_skill_id,
+};
 
 /// Standard skill directory names searched in order at the checkout root.
 pub const STANDARD_SKILL_DIRS: &[&str] = &[
@@ -23,11 +26,25 @@ pub struct SkillsRoot {
 
 /// Find the skills root inside a git checkout.
 pub fn find_skills_root(checkout: &Path) -> Result<Option<SkillsRoot>, SkmError> {
+    let boundary = checkout_boundary(checkout);
     for segment in STANDARD_SKILL_DIRS {
         let candidate = checkout.join(segment);
+        let Ok(meta) = std::fs::symlink_metadata(&candidate) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            let inside = candidate
+                .canonicalize()
+                .is_ok_and(|canon| is_path_inside(&boundary, &canon));
+            if !inside {
+                continue;
+            }
+        }
         if candidate.is_dir() {
             let children = list_immediate_skill_dirs(&candidate)?;
-            if !children.is_empty() {
+            if !children.is_empty()
+                || !discover_all_skill_dirs_checked(&candidate, checkout)?.is_empty()
+            {
                 return Ok(Some(SkillsRoot {
                     path: candidate,
                     segment: segment.to_string(),
@@ -55,9 +72,7 @@ fn checkout_boundary(checkout: &Path) -> PathBuf {
 /// Reject skill paths that resolve outside the git checkout (e.g. symlink escapes).
 fn ensure_skill_in_checkout(checkout: &Path, skill_path: &Path) -> Result<(), SkmError> {
     let boundary = checkout_boundary(checkout);
-    let resolved = skill_path
-        .canonicalize()
-        .map_err(SkmError::from)?;
+    let resolved = skill_path.canonicalize().map_err(SkmError::from)?;
     if !is_path_inside(&boundary, &resolved) {
         return Err(SkmError::SymlinkInSkillTree(skill_path.to_path_buf()));
     }
@@ -76,7 +91,7 @@ pub fn list_repo_skills(
     }
 
     let mut out = Vec::new();
-    for skill_path in discover_all_skill_dirs(&skills_root.path)? {
+    for skill_path in discover_all_skill_dirs_checked(&skills_root.path, checkout)? {
         ensure_skill_in_checkout(checkout, &skill_path)?;
         let rel_within_root = skill_path
             .strip_prefix(&skills_root.path)
@@ -87,6 +102,7 @@ pub fn list_repo_skills(
         } else {
             format!("{repo_name}/{rel_str}")
         };
+        validate_store_skill_id(&id)?;
         out.push((id, skill_path));
     }
 
@@ -117,7 +133,7 @@ mod tests {
 
         let found = find_skills_root(root).unwrap().unwrap();
         assert_eq!(found.segment, "skills");
-        assert!(found.path.ends_with("skills"));
+        assert_eq!(found.path, root.join("skills"));
     }
 
     #[test]
@@ -144,8 +160,7 @@ mod tests {
         };
         let skills = list_repo_skills(root, &skills_root, "myskills").unwrap();
         let ids: Vec<&str> = skills.iter().map(|(id, _)| id.as_str()).collect();
-        assert!(ids.contains(&"myskills/deploy"));
-        assert!(ids.contains(&"myskills/nested/foo"));
+        assert_eq!(ids, vec!["myskills/deploy", "myskills/nested/foo"]);
     }
 
     #[test]
@@ -181,5 +196,19 @@ mod tests {
         };
         let err = list_repo_skills(&root, &skills_root, "pack").unwrap_err();
         assert!(matches!(err, SkmError::SymlinkInSkillTree(_)));
+    }
+
+    #[test]
+    fn list_repo_skills_rejects_invalid_directory_name() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("checkout");
+        write_skill(&root.join("skills"), "BadName");
+
+        let skills_root = SkillsRoot {
+            path: root.join("skills"),
+            segment: "skills".into(),
+        };
+        let err = list_repo_skills(&root, &skills_root, "pack").unwrap_err();
+        assert!(matches!(err, SkmError::InvalidSkillId(_)));
     }
 }

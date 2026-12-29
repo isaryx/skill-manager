@@ -59,10 +59,18 @@ usage_error() {
   exit 2
 }
 
+validate_version() {
+  local version="$1"
+  if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+    die "invalid version string"
+  fi
+}
+
 strip_v() {
   local version="$1"
   version="${version#v}"
   [[ -n "$version" ]] || usage_error "empty version"
+  validate_version "$version"
   printf '%s' "$version"
 }
 
@@ -70,6 +78,7 @@ resolve_latest() {
   local version
 
   if version="$(resolve_latest_github_release "${GITHUB_REPO}")"; then
+    validate_version "$version"
     printf '%s' "$version"
     return 0
   fi
@@ -91,14 +100,76 @@ detect_current() {
     die "failed to read ${BINARY_NAME} version"
   fi
 
-  version="$(printf '%s' "$version" | awk '{print $NF}')"
+  version="$(printf '%s' "$version" | awk 'NR==1 {print $NF}')"
   [[ -n "$version" ]] || die "could not parse ${BINARY_NAME} --version output"
   strip_v "$version"
 }
 
+# Return 0 if semver string $1 < $2 (handles prereleases per SemVer 2.0 without `sort -V`).
 version_lt() {
-  local left="$1" right="$2"
-  [[ "$(printf '%s\n' "$left" "$right" | sort -V | head -n1)" == "$left" && "$left" != "$right" ]]
+  awk -v left="$1" -v right="$2" '
+    function split_ver(v, core, pre,    plus_idx, dash_idx) {
+      plus_idx = index(v, "+")
+      if (plus_idx > 0) v = substr(v, 1, plus_idx - 1)
+      dash_idx = index(v, "-")
+      if (dash_idx > 0) {
+        core[0] = substr(v, 1, dash_idx - 1)
+        pre[0] = substr(v, dash_idx + 1)
+      } else {
+        core[0] = v
+        pre[0] = ""
+      }
+    }
+    function is_num(s) { return s ~ /^[0-9]+$/ }
+    BEGIN {
+      split_ver(left, lc, lp)
+      split_ver(right, rc, rp)
+      ln = split(lc[0], la, ".")
+      rn = split(rc[0], ra, ".")
+      max_n = ln > rn ? ln : rn
+      for (i = 1; i <= max_n; i++) {
+        lv = (i <= ln ? la[i] + 0 : 0)
+        rv = (i <= rn ? ra[i] + 0 : 0)
+        if (lv != rv) exit (lv < rv ? 0 : 1)
+      }
+      if (lp[0] == "" && rp[0] == "") exit 1
+      if (lp[0] == "") exit 1
+      if (rp[0] == "") exit 0
+      lpn = split(lp[0], lpa, ".")
+      rpn = split(rp[0], rpa, ".")
+      max_p = lpn > rpn ? lpn : rpn
+      for (i = 1; i <= max_p; i++) {
+        if (i > lpn) exit 0
+        if (i > rpn) exit 1
+        a = lpa[i]; b = rpa[i]
+        if (a == b) continue
+        an = is_num(a); bn = is_num(b)
+        if (an && bn) exit ((a + 0) < (b + 0) ? 0 : 1)
+        if (an && !bn) exit 0
+        if (!an && bn) exit 1
+        exit (a < b ? 0 : 1)
+      }
+      exit 1
+    }
+  '
+}
+
+json_escape() {
+  printf '%s' "$1" | awk '
+    BEGIN { ORS = "" }
+    {
+      if (NR > 1) printf "\\n"
+      for (i = 1; i <= length($0); i++) {
+        c = substr($0, i, 1)
+        if (c == "\\") printf "\\\\"
+        else if (c == "\"") printf "\\\""
+        else if (c == "\r") printf "\\r"
+        else if (c == "\t") printf "\\t"
+        else if (c ~ /[[:cntrl:]]/) printf "?"
+        else printf "%s", c
+      }
+    }
+  '
 }
 
 print_upgrade_hints() {
@@ -110,7 +181,9 @@ print_upgrade_hints() {
 }
 
 emit_json() {
-  local current="$1" latest="$2" update_available="$3"
+  local current latest update_available="$3"
+  current="$(json_escape "$1")"
+  latest="$(json_escape "$2")"
   printf '{"current":"%s","latest":"%s","update_available":%s}\n' \
     "$current" "$latest" "$update_available"
 }

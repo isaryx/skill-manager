@@ -24,13 +24,17 @@ resolve_latest_github_release() {
   fi
 
   if ! tag="$(
-    curl -fsSLI -o /dev/null -w '%{url_effective}' \
+    curl --proto '=https' --tlsv1.2 -fsSLI -o /dev/null -w '%{url_effective}' \
       "https://github.com/${repo}/releases/latest"
   )"; then
     return 1
   fi
 
-  tag="${tag##*/}"
+  case "$tag" in
+    */releases/tag/*) tag="${tag##*/releases/tag/}" ;;
+    *) return 1 ;;
+  esac
+  tag="${tag%%[?#]*}"
   tag="${tag#v}"
   [[ -n "$tag" ]] || return 1
   printf '%s' "$tag"

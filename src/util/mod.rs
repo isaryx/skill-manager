@@ -1,6 +1,8 @@
-use std::fs;
-use std::io::Read;
+use std::collections::HashSet;
+use std::fs::{self, OpenOptions};
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use sha2::{Digest, Sha256};
 use walkdir::WalkDir;
@@ -47,7 +49,9 @@ fn validate_name(name: &str, invalid: impl FnOnce(&str) -> SkmError) -> Result<(
         return Err(invalid(name));
     }
     let mut chars = name.chars();
-    let first = chars.next().unwrap();
+    let Some(first) = chars.next() else {
+        return Err(invalid(name));
+    };
     if !first.is_ascii_lowercase() && !first.is_ascii_digit() {
         return Err(invalid(name));
     }
@@ -59,10 +63,62 @@ fn validate_name(name: &str, invalid: impl FnOnce(&str) -> SkmError) -> Result<(
     Ok(())
 }
 
+/// Canonicalize `path` when possible; for nonexistent paths, canonicalize the nearest
+/// existing ancestor and rejoin trailing `Normal` components. Returns `None` on errors
+/// such as symlink loops, dangling symlinks, or trailing `..` components.
+fn resolve_for_containment(path: &Path) -> Option<PathBuf> {
+    match path.canonicalize() {
+        Ok(canon) => return Some(canon),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return None,
+    }
+    if fs::symlink_metadata(path)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return None;
+    }
+    let mut missing = Vec::new();
+    let mut cur = path;
+    loop {
+        let name = cur.file_name()?;
+        missing.push(name.to_os_string());
+        cur = cur.parent()?;
+        if cur.as_os_str().is_empty() {
+            cur = Path::new(".");
+        }
+        match cur.canonicalize() {
+            Ok(mut base) => {
+                for seg in missing.into_iter().rev() {
+                    let s = Path::new(&seg);
+                    if !matches!(s.components().next(), Some(Component::Normal(_))) {
+                        return None;
+                    }
+                    base.push(seg);
+                }
+                return Some(base);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if fs::symlink_metadata(cur)
+                    .map(|m| m.file_type().is_symlink())
+                    .unwrap_or(false)
+                {
+                    return None;
+                }
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
 /// True when `child` is `base` or a path under `base` (not a string-prefix sibling).
 pub fn is_path_inside(base: &Path, child: &Path) -> bool {
-    let base = base.canonicalize().unwrap_or_else(|_| base.to_path_buf());
-    let child = child.canonicalize().unwrap_or_else(|_| child.to_path_buf());
+    let (Some(base), Some(child)) = (
+        resolve_for_containment(base),
+        resolve_for_containment(child),
+    ) else {
+        return false;
+    };
     if child == base {
         return true;
     }
@@ -71,26 +127,39 @@ pub fn is_path_inside(base: &Path, child: &Path) -> bool {
         .is_ok_and(|rel| matches!(rel.components().next(), Some(Component::Normal(_))))
 }
 
-/// Content hash of a directory tree (sorted paths, sha256 of each file).
+/// Content hash of a directory tree (sorted paths, skipping `.git/`, length-delimited sha256).
 pub fn hash_directory(path: &Path) -> Result<String, SkmError> {
     let mut hasher = Sha256::new();
-    let mut files: Vec<PathBuf> = WalkDir::new(path)
+    let mut files: Vec<PathBuf> = Vec::new();
+    for entry in WalkDir::new(path)
         .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file())
-        .map(|e| e.path().to_path_buf())
-        .collect();
+        .filter_entry(|e| e.depth() == 0 || e.file_name() != ".git")
+    {
+        let entry = entry.map_err(|e| SkmError::Io(std::io::Error::other(e.to_string())))?;
+        if entry.file_type().is_file() {
+            files.push(entry.into_path());
+        }
+    }
     files.sort();
 
+    let mut buf = [0u8; 65536];
     for file in files {
         let rel = file
             .strip_prefix(path)
             .map_err(|e| SkmError::Io(std::io::Error::other(e.to_string())))?;
-        hasher.update(rel.as_os_str().as_encoded_bytes());
+        let rel_bytes = rel.as_os_str().as_encoded_bytes();
+        hasher.update((rel_bytes.len() as u64).to_le_bytes());
+        hasher.update(rel_bytes);
         let mut f = fs::File::open(&file)?;
-        let mut buf = Vec::new();
-        f.read_to_end(&mut buf)?;
-        hasher.update(&buf);
+        let file_len = f.metadata()?.len();
+        hasher.update(file_len.to_le_bytes());
+        loop {
+            let n = f.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+        }
     }
 
     let digest = hasher.finalize();
@@ -121,23 +190,56 @@ pub fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), SkmError> {
     Ok(())
 }
 
-/// Write `content` atomically by creating a temp file in the same directory and renaming.
+static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Write `content` atomically by creating a unique temp file in the same directory,
+/// syncing it to disk, preserving existing permissions, and renaming into place.
 pub fn atomic_write(path: &Path, content: impl AsRef<[u8]>) -> Result<(), SkmError> {
     let content = content.as_ref();
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
     }
     let file_name = path
         .file_name()
         .ok_or_else(|| SkmError::Io(std::io::Error::other("path has no file name")))?;
-    let tmp = path.with_file_name(format!(
-        ".{}.{}.tmp",
-        file_name.to_string_lossy(),
-        std::process::id()
-    ));
-    fs::write(&tmp, content)?;
-    fs::rename(&tmp, path)?;
-    Ok(())
+    let existing_perms = fs::metadata(path).ok().map(|m| m.permissions());
+
+    let (tmp, mut file) = loop {
+        let seq = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let candidate = path.with_file_name(format!(
+            ".{}.{}.{}.tmp",
+            file_name.to_string_lossy(),
+            std::process::id(),
+            seq
+        ));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(f) => break (candidate, f),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(SkmError::Io(e)),
+        }
+    };
+
+    let result = (|| -> Result<(), SkmError> {
+        file.write_all(content)?;
+        if let Some(perms) = existing_perms {
+            file.set_permissions(perms)?;
+        }
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
 }
 
 /// Check whether `path` is a skill directory (has SKILL.md at root).
@@ -145,19 +247,91 @@ pub fn is_skill_dir(path: &Path) -> bool {
     path.is_dir() && path.join("SKILL.md").is_file()
 }
 
+/// Reject any symlink anywhere inside `src` (without following symlinks).
+pub fn ensure_no_symlinks(src: &Path) -> Result<(), SkmError> {
+    let root_meta = fs::symlink_metadata(src)?;
+    if root_meta.file_type().is_symlink() {
+        return Err(SkmError::SymlinkInSkillTree(src.to_path_buf()));
+    }
+    if !root_meta.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let path = entry.path();
+        let meta = fs::symlink_metadata(&path)?;
+        if meta.file_type().is_symlink() {
+            return Err(SkmError::SymlinkInSkillTree(path));
+        }
+        if meta.is_dir() {
+            ensure_no_symlinks(&path)?;
+        }
+    }
+    Ok(())
+}
+
 /// Every directory under `root` that contains SKILL.md (any nesting depth).
+///
+/// Symlinks pointing outside `root` are skipped without recursing into them.
 pub fn discover_all_skill_dirs(root: &Path) -> Result<Vec<PathBuf>, SkmError> {
+    discover_all_skill_dirs_in(root, root)
+}
+
+/// Like [`discover_all_skill_dirs`], but checks symlink targets against `boundary` instead
+/// of `root` (e.g. a remote pack directory under `$STORE/<pack>` whose symlinks point into
+/// `$STORE/.skm/remotes/...`).
+pub fn discover_all_skill_dirs_in(root: &Path, boundary: &Path) -> Result<Vec<PathBuf>, SkmError> {
     let mut skills = Vec::new();
+    let mut visited = HashSet::new();
+    let boundary = boundary.canonicalize().ok();
     if root.is_dir() {
-        discover_skill_dirs_walk(root, &mut skills)?;
+        discover_skill_dirs_walk(root, boundary.as_deref(), false, &mut skills, &mut visited)?;
     }
     skills.sort();
     skills.dedup();
     Ok(skills)
 }
 
-fn discover_skill_dirs_walk(dir: &Path, skills: &mut Vec<PathBuf>) -> Result<(), SkmError> {
+/// Like [`discover_all_skill_dirs`], but enforces `boundary` and returns
+/// [`SkmError::SymlinkInSkillTree`] if any symlink escapes `boundary`.
+pub fn discover_all_skill_dirs_checked(
+    root: &Path,
+    boundary: &Path,
+) -> Result<Vec<PathBuf>, SkmError> {
+    let mut skills = Vec::new();
+    let mut visited = HashSet::new();
+    let boundary_canon = boundary.canonicalize().map_err(SkmError::from)?;
+    if root.is_dir() {
+        discover_skill_dirs_walk(root, Some(&boundary_canon), true, &mut skills, &mut visited)?;
+    }
+    skills.sort();
+    skills.dedup();
+    Ok(skills)
+}
+
+fn discover_skill_dirs_walk(
+    dir: &Path,
+    boundary: Option<&Path>,
+    error_on_escape: bool,
+    skills: &mut Vec<PathBuf>,
+    visited: &mut HashSet<PathBuf>,
+) -> Result<(), SkmError> {
     if dir.file_name().and_then(|n| n.to_str()) == Some(".skm") {
+        return Ok(());
+    }
+
+    let Ok(canon) = fs::canonicalize(dir) else {
+        return Ok(());
+    };
+    if let Some(boundary) = boundary {
+        if !is_path_inside(boundary, &canon) {
+            if error_on_escape {
+                return Err(SkmError::SymlinkInSkillTree(dir.to_path_buf()));
+            }
+            return Ok(());
+        }
+    }
+    if !visited.insert(canon) {
         return Ok(());
     }
 
@@ -174,12 +348,23 @@ fn discover_skill_dirs_walk(dir: &Path, skills: &mut Vec<PathBuf>) -> Result<(),
         let path = entry.path();
         let file_type = entry.file_type()?;
         if file_type.is_dir() {
-            discover_skill_dirs_walk(&path, skills)?;
+            discover_skill_dirs_walk(&path, boundary, error_on_escape, skills, visited)?;
         } else if file_type.is_symlink() {
+            if let Some(boundary) = boundary {
+                let target_ok = fs::canonicalize(&path)
+                    .map(|target| is_path_inside(boundary, &target))
+                    .unwrap_or(false);
+                if !target_ok {
+                    if error_on_escape {
+                        return Err(SkmError::SymlinkInSkillTree(path));
+                    }
+                    continue;
+                }
+            }
             if is_skill_dir(&path) {
                 skills.push(path);
             } else if path.is_dir() {
-                discover_skill_dirs_walk(&path, skills)?;
+                discover_skill_dirs_walk(&path, boundary, error_on_escape, skills, visited)?;
             }
         }
     }
@@ -202,8 +387,27 @@ pub fn is_skill_tree(path: &Path) -> bool {
     }
 }
 
+pub(crate) fn normalize_lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push(comp);
+                }
+            }
+            _ => out.push(comp),
+        }
+    }
+    out
+}
+
 fn same_path(a: &Path, b: &Path) -> bool {
-    fs::canonicalize(a).ok() == fs::canonicalize(b).ok() || a == b
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(ac), Ok(bc)) => ac == bc,
+        _ => normalize_lexical(a) == normalize_lexical(b),
+    }
 }
 
 pub(crate) fn paths_equal(a: &Path, b: &Path) -> bool {
@@ -213,10 +417,15 @@ pub(crate) fn paths_equal(a: &Path, b: &Path) -> bool {
 /// A bundle is a directory that contains skills at any nesting depth but is not itself
 /// a skill root (no root SKILL.md).
 pub fn is_skill_bundle(path: &Path) -> bool {
+    is_skill_bundle_in(path, path)
+}
+
+/// Like [`is_skill_bundle`], checking symlink targets against `boundary`.
+pub fn is_skill_bundle_in(path: &Path, boundary: &Path) -> bool {
     if is_skill_dir(path) || !path.is_dir() {
         return false;
     }
-    discover_all_skill_dirs(path)
+    discover_all_skill_dirs_in(path, boundary)
         .map(|dirs| !dirs.is_empty())
         .unwrap_or(false)
 }
@@ -246,7 +455,6 @@ pub fn path_to_store_skill_id(root: &Path, skill_path: &Path) -> Option<String> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::symlink;
     use tempfile::TempDir;
 
     #[test]
@@ -261,6 +469,7 @@ mod tests {
         assert!(is_path_inside(&store, &docx));
     }
 
+    #[cfg(unix)]
     #[test]
     fn copy_dir_all_rejects_symlinks() {
         let tmp = TempDir::new().unwrap();
@@ -268,7 +477,7 @@ mod tests {
         let dst = tmp.path().join("dst");
         fs::create_dir_all(&src).unwrap();
         fs::write(src.join("SKILL.md"), "# x").unwrap();
-        symlink(tmp.path().join("outside"), src.join("link")).unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("outside"), src.join("link")).unwrap();
 
         let err = copy_dir_all(&src, &dst).unwrap_err();
         assert!(matches!(err, SkmError::SymlinkInSkillTree(_)));
@@ -326,7 +535,11 @@ mod tests {
         assert!(!is_skill_dir(&bundle));
         assert!(is_skill_bundle(&bundle));
         let children = list_immediate_skill_dirs(&bundle).unwrap();
-        assert_eq!(children.len(), 2);
+        let names: Vec<_> = children
+            .iter()
+            .filter_map(|p| p.file_name().and_then(|n| n.to_str()))
+            .collect();
+        assert_eq!(names, vec!["code-review", "tdd"]);
     }
 
     #[test]
@@ -385,5 +598,92 @@ mod tests {
                 .all(|e| e.path() == path),
             "temp file should not remain after rename"
         );
+    }
+
+    #[test]
+    fn paths_equal_distinguishes_nonexistent_paths() {
+        let tmp = TempDir::new().unwrap();
+        assert!(!paths_equal(
+            &tmp.path().join(".claude/skills"),
+            &tmp.path().join(".cursor/skills")
+        ));
+        assert!(paths_equal(
+            &tmp.path().join(".claude/skills"),
+            &tmp.path().join(".claude/./skills")
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_write_preserves_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("secret.toml");
+        fs::write(&path, "old = true\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+
+        atomic_write(&path, "new = true\n").unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new = true\n");
+    }
+
+    #[test]
+    fn atomic_write_cleans_temp_file_on_rename_failure() {
+        let tmp = TempDir::new().unwrap();
+        let dir_path = tmp.path().join("target-is-dir");
+        fs::create_dir_all(&dir_path).unwrap();
+
+        assert!(atomic_write(&dir_path, "data").is_err());
+        let entries: Vec<_> = fs::read_dir(tmp.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .collect();
+        assert_eq!(entries, vec![dir_path]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn discover_all_skill_dirs_handles_symlink_loops() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("root");
+        fs::create_dir_all(root.join("skill")).unwrap();
+        fs::write(root.join("skill/SKILL.md"), "# ok").unwrap();
+        std::os::unix::fs::symlink(&root, root.join("loop")).unwrap();
+
+        let skills = discover_all_skill_dirs(&root).unwrap();
+        assert_eq!(skills.len(), 1);
+        assert!(skills[0].ends_with("skill"));
+    }
+
+    #[test]
+    fn hash_directory_skips_git_and_distinguishes_boundaries() {
+        let tmp = TempDir::new().unwrap();
+        let a = tmp.path().join("a");
+        let b = tmp.path().join("b");
+        fs::create_dir_all(a.join(".git")).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        fs::write(a.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(a.join("ab"), "c").unwrap();
+        fs::write(b.join("a"), "bc").unwrap();
+        assert_ne!(hash_directory(&a).unwrap(), hash_directory(&b).unwrap());
+
+        fs::write(a.join(".git/HEAD"), "changed\n").unwrap();
+        let before = hash_directory(&a).unwrap();
+        fs::write(a.join(".git/config"), "foo").unwrap();
+        assert_eq!(before, hash_directory(&a).unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn is_path_inside_rejects_dangling_symlink_outside_base() {
+        let tmp = TempDir::new().unwrap();
+        let store = tmp.path().join("store");
+        fs::create_dir_all(&store).unwrap();
+        let link = store.join("escape");
+        std::os::unix::fs::symlink(tmp.path().join("nonexistent-outside"), &link).unwrap();
+        assert!(!is_path_inside(&store, &link));
     }
 }

@@ -21,7 +21,65 @@ pub(crate) fn is_store_owned_symlink(path: &Path, store_root: &Path) -> bool {
     if !meta.file_type().is_symlink() {
         return false;
     }
-    resolve_symlink_target(path).is_some_and(|resolved| is_path_inside(store_root, &resolved))
+    if let Some(resolved) = resolve_symlink_target(path) {
+        return is_path_inside(store_root, &resolved);
+    }
+    // Broken symlink: check raw target containment without prematurely collapsing `..`
+    // (so `$STORE/link_to_outside/../missing` is NOT misclassified as store-owned), and
+    // fail closed if canonicalizing the existing prefix or `store_root` fails.
+    let Ok(target) = fs::read_link(path) else {
+        return false;
+    };
+    let raw_target = if target.is_absolute() {
+        target
+    } else {
+        let Some(parent) = path.parent() else {
+            return false;
+        };
+        parent.join(target)
+    };
+    let (Ok(store_canon), Some(target_canon)) = (
+        store_root.canonicalize(),
+        resolve_ancestor_canonical_strict(&raw_target),
+    ) else {
+        return false;
+    };
+    target_canon.strip_prefix(&store_canon).is_ok_and(|rel| {
+        matches!(
+            rel.components().next(),
+            Some(std::path::Component::Normal(_))
+        )
+    })
+}
+
+/// Canonicalize the nearest existing ancestor of `path` and rejoin trailing `Normal` segments.
+/// Returns `None` if any trailing segment is `..` or `.`, or if canonicalization fails.
+fn resolve_ancestor_canonical_strict(path: &Path) -> Option<PathBuf> {
+    let mut missing = Vec::new();
+    let mut cur = path;
+    loop {
+        match cur.canonicalize() {
+            Ok(mut base) => {
+                for seg in missing.into_iter().rev() {
+                    let s = Path::new(&seg);
+                    if !matches!(s.components().next(), Some(std::path::Component::Normal(_))) {
+                        return None;
+                    }
+                    base.push(seg);
+                }
+                return Some(base);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let name = cur.file_name()?;
+                missing.push(name.to_os_string());
+                cur = cur.parent()?;
+                if cur.as_os_str().is_empty() {
+                    cur = Path::new(".");
+                }
+            }
+            Err(_) => return None,
+        }
+    }
 }
 
 /// Entry exists and is not a symlink owned by skm (project skill, hand-installed file,
@@ -67,13 +125,9 @@ where
                 continue;
             }
 
-            // `symlink_metadata` (unlike `is_dir()`) does not follow symlinks, so a
-            // non-owned symlink to a directory is never mistaken for a real subdirectory
-            // to recurse into (avoids escaping the tree and symlink-cycle recursion).
-            let is_real_dir = fs::symlink_metadata(&path)
-                .map(|meta| meta.file_type().is_dir())
-                .unwrap_or(false);
-            if is_real_dir {
+            // Reuse `entry.file_type()` (does not follow symlinks) so a non-owned symlink to a
+            // directory is never mistaken for a real subdirectory to recurse into.
+            if entry.file_type()?.is_dir() {
                 walk(base, &path, store_root, visitor)?;
             }
         }
@@ -169,16 +223,51 @@ mod tests {
     #[test]
     fn dangling_foreign_symlink_is_foreign() {
         let store = TempDir::new().unwrap();
+        let outside = TempDir::new().unwrap();
+        let skills = store.path().join("agent-skills");
+        fs::create_dir_all(&skills).unwrap();
+        let link = skills.join("docx");
+        std::os::unix::fs::symlink(outside.path().join("does-not-exist"), &link).unwrap();
+
+        let store_root = store.path().canonicalize().unwrap();
+        assert!(
+            is_foreign_occupant(&link, &store_root),
+            "a hand-created dangling symlink pointing outside the store should be treated as a foreign conflict"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_store_symlink_is_store_owned() {
+        let store = TempDir::new().unwrap();
         let skills = store.path().join("agent-skills");
         fs::create_dir_all(&skills).unwrap();
         let link = skills.join("docx");
         std::os::unix::fs::symlink(store.path().join("does-not-exist"), &link).unwrap();
 
         let store_root = store.path().canonicalize().unwrap();
-        assert!(
-            is_foreign_occupant(&link, &store_root),
-            "a hand-created dangling symlink occupying a placement name should be treated as a foreign conflict"
-        );
+        assert!(is_store_owned_symlink(&link, &store_root));
+        assert!(!is_foreign_occupant(&link, &store_root));
+        assert!(resolve_symlink_target(&link).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_symlink_with_dotdot_through_outside_link_is_foreign() {
+        let tmp = TempDir::new().unwrap();
+        let store = tmp.path().join("store");
+        let outside = tmp.path().join("outside");
+        let skills = tmp.path().join("agent-skills");
+        fs::create_dir_all(&store).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::create_dir_all(&skills).unwrap();
+        std::os::unix::fs::symlink(&outside, store.join("esc")).unwrap();
+        let link = skills.join("docx");
+        std::os::unix::fs::symlink(store.join("esc/../missing"), &link).unwrap();
+
+        let store_root = store.canonicalize().unwrap();
+        assert!(!is_store_owned_symlink(&link, &store_root));
+        assert!(is_foreign_occupant(&link, &store_root));
     }
 
     #[cfg(unix)]

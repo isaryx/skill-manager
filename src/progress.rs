@@ -5,8 +5,15 @@ use dialoguer::console::style;
 use crate::color::color_stderr;
 use crate::config::home_dir;
 
+/// Replace ASCII/Unicode control characters so untrusted strings cannot inject ANSI escapes.
+pub fn sanitize_text(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { '\u{fffd}' } else { c })
+        .collect()
+}
+
 pub fn step(msg: impl AsRef<str>) {
-    let msg = msg.as_ref();
+    let msg = sanitize_text(msg.as_ref());
     let mut out = io::stderr().lock();
     if color_stderr() {
         let _ = writeln!(out, "{}", style(format!("  {msg}")).dim());
@@ -21,7 +28,7 @@ pub fn step(msg: impl AsRef<str>) {
 /// legible in the middle of a run that otherwise succeeded. Matches `print_error`'s `error:`
 /// shape so the two read as the same family.
 pub fn warn(msg: impl AsRef<str>) {
-    let msg = msg.as_ref();
+    let msg = sanitize_text(msg.as_ref());
     let mut out = io::stderr().lock();
     if color_stderr() {
         let _ = writeln!(out, "{} {msg}", style("warning:").yellow().bold());
@@ -59,7 +66,7 @@ pub fn skipped_conflict(skill: &str, dry_run: bool) {
 }
 
 fn diff_line(sign: char, skill: &str, added: bool) {
-    let line = format!("  {sign} {skill}");
+    let line = format!("  {sign} {}", sanitize_text(skill));
     let mut out = io::stderr().lock();
     if color_stderr() {
         let styled = if added {
@@ -91,5 +98,13 @@ mod tests {
         let home = home_dir().unwrap();
         let path = home.join(".skill-store/local/demo");
         assert_eq!(display_path(&path), "~/.skill-store/local/demo");
+    }
+
+    #[test]
+    fn sanitize_text_replaces_ansi_escape() {
+        assert_eq!(
+            sanitize_text("ok\x1b[31mred\n"),
+            "ok\u{fffd}[31mred\u{fffd}"
+        );
     }
 }

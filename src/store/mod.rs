@@ -113,8 +113,11 @@ fn discover_skills_under(
     dir: &Path,
     ids: &mut Vec<String>,
 ) -> Result<(), SkmError> {
+    let store_canon = store_root
+        .canonicalize()
+        .unwrap_or_else(|_| store_root.to_path_buf());
     for skill_path in discover_all_skill_dirs(dir)? {
-        if !skill_path.starts_with(store_root) {
+        if !crate::util::is_path_inside(&store_canon, &skill_path) {
             continue;
         }
         if let Some(id) = path_to_store_skill_id(store_root, &skill_path) {
@@ -176,7 +179,7 @@ pub fn has_skill_meta(store: &StorePaths, skill_id: &str) -> bool {
 
 /// Write provenance meta for on-disk skills that have none (create-if-missing only).
 pub fn ensure_meta_for_discovered_skills(store: &StorePaths) -> Result<(), SkmError> {
-    use chrono::Utc;
+    use jiff::Timestamp;
 
     use crate::config::SkillMeta;
     use crate::store::skills;
@@ -198,7 +201,7 @@ pub fn ensure_meta_for_discovered_skills(store: &StorePaths) -> Result<(), SkmEr
             "store",
             owner_path.to_string_lossy().into_owned(),
             hash_directory(&owner_path)?,
-            Utc::now().to_rfc3339(),
+            Timestamp::now().to_string(),
             "adopted",
         );
         write_meta(store, meta_id, &toml::to_string_pretty(&meta)?)?;
@@ -212,11 +215,7 @@ pub fn list_pool_ids(store: &StorePaths) -> Result<Vec<String>, SkmError> {
 }
 
 fn write_meta_file(path: &Path, content: &str) -> Result<(), SkmError> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(path, content)?;
-    Ok(())
+    crate::util::atomic_write(path, content)
 }
 
 pub(crate) fn write_meta(store: &StorePaths, id: &str, content: &str) -> Result<(), SkmError> {

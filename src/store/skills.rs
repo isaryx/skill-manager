@@ -52,8 +52,7 @@ pub fn write_disabled_ids(store: &StorePaths, ids: &[String]) -> Result<(), SkmE
         version: DISABLED_VERSION,
         ids: unique,
     };
-    fs::create_dir_all(store.skm_dir())?;
-    fs::write(path, toml::to_string_pretty(&file)?)?;
+    crate::util::atomic_write(&path, toml::to_string_pretty(&file)?)?;
     Ok(())
 }
 

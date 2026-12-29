@@ -12,13 +12,16 @@ pub mod resolver;
 pub mod setup;
 pub mod store;
 pub mod sync;
+#[cfg(test)]
+#[allow(unsafe_code)]
+mod test_support;
 pub mod tui;
 pub mod util;
 
 use std::env;
 
-use crate::cli::ls::LsFilter;
 use crate::cli::import::run_import;
+use crate::cli::ls::LsFilter;
 use crate::cli::pack::{
     run_pack_add, run_pack_browse, run_pack_ls, run_pack_pin, run_pack_pull, run_pack_rename,
     run_pack_rm, run_pack_show,
@@ -93,14 +96,7 @@ pub fn run(cli: Cli) -> Result<i32, SkmError> {
             0
         }
         Commands::Sync { user, strict } => {
-            sync_cmd::run_sync(
-                &store,
-                user,
-                ReconcileOptions {
-                    dry_run,
-                    strict,
-                },
-            )?;
+            sync_cmd::run_sync(&store, user, ReconcileOptions { dry_run, strict })?;
             0
         }
         Commands::UseAgents { user } => {
@@ -152,27 +148,13 @@ pub fn run(cli: Cli) -> Result<i32, SkmError> {
                     as_name,
                     pack,
                     strict,
-                } => run_import(
-                    &store,
-                    &dir,
-                    copy,
-                    move_,
-                    as_name,
-                    pack,
-                    strict,
-                )?,
+                } => run_import(&store, &dir, copy, move_, as_name, pack, strict)?,
                 PackAction::Add {
                     r#ref,
                     pack,
                     pin,
                     strict,
-                } => run_pack_add(
-                    &store,
-                    &r#ref,
-                    pack.as_deref(),
-                    strict,
-                    pin.as_deref(),
-                )?,
+                } => run_pack_add(&store, &r#ref, pack.as_deref(), strict, pin.as_deref())?,
                 PackAction::Pull { name } => run_pack_pull(&store, name.as_deref(), dry_run)?,
                 PackAction::Pin { name, r#ref, clear } => {
                     run_pack_pin(&store, &name, r#ref.as_deref(), clear)?

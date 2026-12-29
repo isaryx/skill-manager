@@ -24,7 +24,8 @@ fn tree_import_creates_local_pack_registry() {
     init_project(home.path(), store.path());
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("engineering").to_str().unwrap(),
             "--copy",
         ])
@@ -47,7 +48,8 @@ fn tree_import_rejects_as_flag() {
     init_project(home.path(), store.path());
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("engineering").to_str().unwrap(),
             "--copy",
             "--as",
@@ -68,19 +70,26 @@ fn pack_ls_json_lists_local_pack() {
     init_project(home.path(), store.path());
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("engineering").to_str().unwrap(),
             "--copy",
         ])
         .assert()
         .success();
 
-    with_env(home.path(), store.path())
+    let output = with_env(home.path(), store.path())
         .args(["pack", "ls", "--json"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("\"name\": \"engineering\""))
-        .stdout(predicate::str::contains("\"kind\": \"local\""));
+        .get_output()
+        .stdout
+        .clone();
+    let json: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    let pack = &json["packs"][0];
+    assert_eq!(pack["name"], "engineering");
+    assert_eq!(pack["kind"], "local");
+    assert_eq!(pack["skill_count"], 2);
 }
 
 #[test]
@@ -93,7 +102,8 @@ fn pack_rename_updates_local_library_and_profiles() {
     init_project(home.path(), store.path());
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("engineering").to_str().unwrap(),
             "--copy",
         ])
@@ -127,7 +137,8 @@ fn pack_pull_rejects_local_pack_name() {
     init_project(home.path(), store.path());
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("solo").to_str().unwrap(),
             "--copy",
             "--pack",
@@ -153,7 +164,8 @@ fn pack_pin_rejects_local_pack() {
     init_project(home.path(), store.path());
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("solo").to_str().unwrap(),
             "--copy",
             "--pack",
@@ -179,7 +191,8 @@ fn pack_rm_force_removes_local_pack_and_profile_refs() {
     init_project(home.path(), store.path());
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("solo").to_str().unwrap(),
             "--copy",
             "--pack",

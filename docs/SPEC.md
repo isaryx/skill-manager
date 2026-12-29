@@ -1,6 +1,6 @@
 # Spec: `skm`
 
-**Version:** 0.7.0 · Architecture: [DESIGN.md](DESIGN.md)
+**Version:** 0.8.0 · Architecture: [DESIGN.md](DESIGN.md)
 
 CLI for managing AI agent skills: one library, named profiles, symlink-based installs.
 
@@ -24,7 +24,7 @@ Many commands accept `--user` / `-u` for `~/.skm.toml`.
 
 ```bash
 skm init [--agent AGENT]... [--force] [--accept-existing-skills]
-skm pack import <dir> [--move] [--as NAME] [--pack NAME] [--strict]
+skm pack import <dir> [--copy | --move] [--as NAME] [--pack NAME] [--strict]
 skm pack add <ref> [--pack NAME] [--pin REF] [--strict]
 skm pack pull [name]
 skm pack browse [--strict]
@@ -34,8 +34,9 @@ skm pack rename <old> <new>
 skm pack rm <name> [--force]
 skm pack pin <name> [ref] [--clear]
 
-skm profile setup|extend|ls|show|rm <name>
-skm skill setup|ls|rm <id> [--force]
+skm profile setup|extend|ls|show [--tree]|rm <name>
+skm skill setup|ls|rm <id> [--force]|validate <path>
+skm search <query>...
 skm ls [-s|--skill | -p|--profile]
 
 skm use-profiles
@@ -265,8 +266,8 @@ pass it. The `(extends …)` stderr note is suppressed, since the tree already s
 
 #### Interactive picker
 
-`profile setup`, `profile extend` and `skill setup` take over the terminal with a searchable checkbox list, and
-restore the previous screen on exit. Both require a TTY (`SKM_STORE`/`--store` and a
+`profile setup`, `profile extend`, `skill setup`, `use-profiles`, `use-agents`, `init` (when `--agent` is omitted), and `pack browse` take over the terminal with a searchable checkbox list, and
+restore the previous screen on exit. All require a TTY (`SKM_STORE`/`--store`, `--agent`, and a
 hand-written profile TOML cover automation). Checked means *in the profile* for `profile setup`,
 *enabled* for `skill setup`.
 
@@ -396,11 +397,15 @@ Read-only health report. Setup selection same as `sync`.
 | `store.missing` / `store.invalid` | error | Store layout |
 | `config.unknown_agent` | error | Unknown agent in `placement.agents` (one issue per agent, `agent` field names it) |
 | `config.no_agents` | error | `placement.agents` is empty |
+| `config.invalid` | error | Config file exists but failed to read or parse |
+| `config.active_profile_not_found` | error | Active profile in config does not exist in store |
+| `profile.invalid` | error | Profile file could not be loaded |
 | `profile.missing_ref` | error | Profile references missing skill |
 | `profile.resolve_conflict` | error | Active profiles share a placement name that cannot be disambiguated |
 | `profile.disambiguated_placement` | info | Leaf name collision; skill wired as `my-tools__deploy` instead of `deploy` |
 | `profile.extend_broken` | error | Cycle, over-deep chain, or missing profile in `extends` |
-| `index.stale` | warn | Index count ≠ disk |
+| `skill.symlink_in_tree` | error | Active profile references a skill whose path escapes the store |
+| `index.stale` | warn | Index missing, unreadable, outdated schema, or out of sync with disk |
 | `skill.missing_skill_md` | warn | Dir looks like skill, no `SKILL.md` |
 | `meta.orphan` / `link.broken` / `link.stale` | warn | Orphan meta or bad symlinks |
 | `profile.empty` | warn | Zero skills after flattening `extends` |
@@ -544,7 +549,7 @@ Per-skill `.skm/meta/<pack>/<skill>.toml`: same fields plus `synced_at` (updated
 ### `pack add` behavior
 
 1. `owner/repo` → `https://github.com/owner/repo.git`; other HTTPS/SSH/`file://`/paths pass through.
-2. Reject duplicate name or URL (exit 2).
+2. Re-adding an already registered URL prints the existing pack's skills and exits 0; conflicting `--pack` names are rejected (exit 2).
 3. `git clone` → discover → write registry + meta → library symlinks → rebuild index. No profile or agent changes.
 4. Clone failure rolls back checkout (exit 1). Zero skills: exit 0 with warning; registry kept.
 
@@ -566,7 +571,8 @@ TTY required. Fetches `https://skills.sh/api/skills` (JSON); on failure scrapes 
 
 | Situation | Behavior |
 |-----------|----------|
-| Duplicate name / URL | Exit 2 |
+| Duplicate URL | Exit 0, prints existing pack's skills |
+| Conflicting pack name | Exit 2 |
 | Pack referenced by profiles (`pack.referenced_by_profiles`) | Exit 2 unless `--force` on `pack rm` |
 | `git clone` fails | Exit 1, rollback checkout |
 | `git pull` fails | Warn, skip repo, continue |

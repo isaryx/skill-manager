@@ -115,7 +115,9 @@ pub fn list_profiles(store: &StorePaths) -> Result<Vec<String>, SkmError> {
         let path = entry.path();
         if path.extension().and_then(|e| e.to_str()) == Some("toml") {
             if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                names.push(stem.to_string());
+                if validate_profile_name(stem).is_ok() {
+                    names.push(stem.to_string());
+                }
             }
         }
     }
@@ -255,19 +257,17 @@ pub fn remove_skills_from_profiles(
     let mut updated = Vec::new();
 
     for name in list_profiles(store)? {
-        let profile = load_profile(store, &name)?;
-        let remaining: Vec<String> = profile
+        let mut profile = load_profile(store, &name)?;
+        let before = profile.skill.len();
+        profile
             .skill
-            .iter()
-            .map(|entry| entry.id.clone())
-            .filter(|id| !remove.contains(id.as_str()))
-            .collect();
+            .retain(|entry| !remove.contains(entry.id.as_str()));
 
-        if remaining.len() == profile.skill.len() {
+        if profile.skill.len() == before {
             continue;
         }
 
-        set_profile_skills(store, &name, &remaining)?;
+        write_profile(store, &name, &profile)?;
         updated.push(name);
     }
 
@@ -283,10 +283,9 @@ pub fn rename_pack_prefix_in_profiles(
     let old_skill_prefix = format!("{old_prefix}/");
     let mut updated = Vec::new();
     for name in list_profiles(store)? {
-        let profile = load_profile(store, &name)?;
+        let mut profile = load_profile(store, &name)?;
         let mut changed = false;
-        let mut skills = profile.skill;
-        for entry in &mut skills {
+        for entry in &mut profile.skill {
             if entry.id == old_prefix {
                 entry.id = new_prefix.to_string();
                 changed = true;
@@ -296,7 +295,7 @@ pub fn rename_pack_prefix_in_profiles(
             }
         }
         if changed {
-            set_profile_skills(store, &name, &skills.iter().map(|s| s.id.clone()).collect::<Vec<_>>())?;
+            write_profile(store, &name, &profile)?;
             updated.push(name);
         }
     }

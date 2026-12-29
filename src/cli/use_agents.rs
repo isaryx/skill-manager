@@ -65,7 +65,7 @@ fn apply_target_agents(
         return Ok(());
     }
 
-    let old_targets = target_dirs_for_setup(&selected).unwrap_or_default();
+    let old_targets = target_dirs_for_setup(&selected)?;
     let new_targets = resolve_target_dirs(chosen, selected.level, &selected.project_root)?;
 
     let dropped: Vec<AgentTarget> = old_targets
@@ -164,10 +164,13 @@ fn should_sync_after_change(has_active_profile: bool) -> Result<bool, SkmError> 
         return Ok(true);
     }
 
-    Confirm::new()
+    match Confirm::new()
         .with_prompt("Sync skills to the new agents now?")
         .default(true)
         .interact_opt()
-        .map(|choice| choice.unwrap_or(false))
-        .map_err(|_| SkmError::SelectionCancelled)
+        .map_err(|_| SkmError::SelectionCancelled)?
+    {
+        Some(choice) => Ok(choice),
+        None => Err(SkmError::SelectionCancelled),
+    }
 }

@@ -77,7 +77,8 @@ fn pack_add_clones_local_path_and_lists_skills() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -114,7 +115,8 @@ fn pack_add_reports_already_registered_for_same_url() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -124,14 +126,17 @@ fn pack_add_reports_already_registered_for_same_url() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
         ])
         .assert()
         .success()
-        .stderr(predicate::str::contains("already registered as pack `fixture`"))
+        .stderr(predicate::str::contains(
+            "already registered as pack `fixture`",
+        ))
         .stdout(predicate::str::contains("fixture/deploy"));
 }
 
@@ -148,7 +153,8 @@ fn pack_add_reports_existing_alias_when_url_already_registered() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture-a",
@@ -158,14 +164,17 @@ fn pack_add_reports_existing_alias_when_url_already_registered() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture-b",
         ])
         .assert()
         .success()
-        .stderr(predicate::str::contains("already registered as pack `fixture-a`"));
+        .stderr(predicate::str::contains(
+            "already registered as pack `fixture-a`",
+        ));
 }
 
 #[test]
@@ -181,7 +190,8 @@ fn add_profile_wires_remote_skill_after_pack_pull() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -220,7 +230,8 @@ fn pack_pull_removes_library_symlink_when_skill_deleted_upstream() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -257,7 +268,8 @@ fn pack_pull_removes_stale_library_symlink_when_checkout_skill_deleted_locally()
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -289,7 +301,8 @@ fn pack_ls_json_lists_registered_remote() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -297,12 +310,17 @@ fn pack_ls_json_lists_registered_remote() {
         .assert()
         .success();
 
-    with_env(home.path(), store.path())
+    let output = with_env(home.path(), store.path())
         .args(["pack", "ls", "--json"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("\"name\": \"fixture\""))
-        .stdout(predicate::str::contains("\"skill_count\": 2"));
+        .get_output()
+        .stdout
+        .clone();
+    let json: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    let pack = &json["packs"][0];
+    assert_eq!(pack["name"], "fixture");
+    assert_eq!(pack["skill_count"], 2);
 }
 
 #[test]
@@ -318,7 +336,8 @@ fn profile_and_sync_wire_remote_skills() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -356,7 +375,8 @@ fn pack_pull_fetches_new_upstream_skill() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -393,7 +413,8 @@ fn pack_rm_removes_checkout_and_library_symlinks() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -426,7 +447,8 @@ fn pack_rm_refuses_when_profile_references_skills() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -455,7 +477,8 @@ fn pack_rm_force_removes_profile_refs() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -487,7 +510,14 @@ fn import_github_rejects_local_import_path() {
 
     for args in [
         &["pack", "import", "github:owner/repo", "--copy"][..],
-        &["pack", "import", "github:owner/repo", "--copy", "--as", "alias"][..],
+        &[
+            "pack",
+            "import",
+            "github:owner/repo",
+            "--copy",
+            "--as",
+            "alias",
+        ][..],
     ] {
         with_env(home.path(), store.path())
             .args(args)
@@ -510,7 +540,8 @@ fn sync_does_not_git_pull() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -562,7 +593,8 @@ fn pack_add_with_pin_checks_out_ref() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -599,7 +631,8 @@ fn pack_pin_clear_drops_branch_only_skills() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -636,7 +669,8 @@ fn pack_add_writes_per_skill_sync_meta() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -669,7 +703,8 @@ fn doctor_reports_stale_remote_skill_after_checkout_changes() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -726,7 +761,8 @@ fn sync_updates_remote_skill_synced_at() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -771,7 +807,8 @@ fn pack_rename_updates_library_ids_and_profiles() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -810,7 +847,8 @@ fn pack_pull_records_refresh_error_when_checkout_contains_escaping_symlink() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "add",
+            "pack",
+            "add",
             fixture.path().to_str().unwrap(),
             "--pack",
             "fixture",
@@ -855,4 +893,55 @@ fn pack_pull_records_refresh_error_when_checkout_contains_escaping_symlink() {
         index_before, index_after,
         "index should not rebuild when refresh fails after pull"
     );
+}
+
+#[test]
+fn pack_browse_requires_tty() {
+    let home = TempDir::new().unwrap();
+    let store = TempDir::new().unwrap();
+    init_store(home.path(), store.path());
+
+    with_env(home.path(), store.path())
+        .args(["pack", "browse"])
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("TTY"));
+}
+
+#[test]
+fn pack_show_and_pin_mutual_exclusion() {
+    if !git_available() {
+        return;
+    }
+
+    let home = TempDir::new().unwrap();
+    let store = TempDir::new().unwrap();
+    let fixture = create_fixture_repo();
+    init_store(home.path(), store.path());
+
+    with_env(home.path(), store.path())
+        .args([
+            "pack",
+            "add",
+            fixture.path().to_str().unwrap(),
+            "--pack",
+            "fixture",
+        ])
+        .assert()
+        .success();
+
+    with_env(home.path(), store.path())
+        .args(["pack", "show", "fixture"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("remote pack `fixture`"))
+        .stdout(predicate::str::contains("fixture/deploy"))
+        .stdout(predicate::str::contains("fixture/lint"));
+
+    with_env(home.path(), store.path())
+        .args(["pack", "pin", "fixture", "main", "--clear"])
+        .assert()
+        .failure()
+        .code(2);
 }

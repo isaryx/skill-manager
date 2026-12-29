@@ -34,8 +34,18 @@ pub fn run_checks(store: &StorePaths, force_user: bool) -> Result<Report, SkmErr
     let cwd = env::current_dir()?;
     let store_display = display_path(store.root());
 
-    let selected = select_setup_lenient(&cwd, force_user).ok();
     let mut issues = Vec::new();
+    let selected = match select_setup_lenient(&cwd, force_user) {
+        Ok(selected) => Some(selected),
+        Err(SkmError::SetupNotFound(_)) => None,
+        Err(err) => {
+            issues.push(checks::Issue::error_msg(
+                "config.invalid",
+                err.leaf().to_string(),
+            ));
+            None
+        }
+    };
 
     step("checking skill store");
     issues.extend(checks::check_store(store));

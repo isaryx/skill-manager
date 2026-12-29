@@ -55,6 +55,7 @@ fn try_fetch_html() -> Result<Vec<LeaderboardRepo>, SkmError> {
 
 fn fetch_text(url: &str) -> Result<String, SkmError> {
     let agent = ureq::AgentBuilder::new()
+        .https_only(true)
         .timeout_connect(Duration::from_secs(10))
         .timeout_read(Duration::from_secs(60))
         .build();
@@ -137,7 +138,8 @@ fn parse_skill_href_segment(segment: &str) -> Option<(String, String, u64)> {
     if should_skip_owner(owner) || !is_github_owner_repo(owner, repo) {
         return None;
     }
-    let installs = parse_weekly_installs(segment).unwrap_or(0);
+    let scoped = segment.split("</a>").next().unwrap_or(segment);
+    let installs = parse_weekly_installs(scoped).unwrap_or(0);
     Some((owner.to_string(), repo.to_string(), installs))
 }
 
@@ -148,7 +150,9 @@ fn merge_github_link_rows(html: &str, by_repo: &mut HashMap<(String, String), (u
         search = start;
         let rest = &html[start..];
         let end = rest
-            .find(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_' && c != '.')
+            .find(|c: char| {
+                !c.is_ascii_alphanumeric() && c != '-' && c != '_' && c != '.' && c != '/'
+            })
             .unwrap_or(rest.len());
         let slug = &rest[..end];
         let parts: Vec<&str> = slug.split('/').collect();
@@ -346,6 +350,7 @@ mod tests {
             imported_at: None,
         }];
         let keys = registered_github_owner_repos(&repos);
+        assert_eq!(keys.len(), 1);
         assert!(keys.contains("jverhoeks/myskills"));
     }
 }

@@ -12,11 +12,13 @@ use crate::store::profiles::{
 };
 use crate::store::remote::link::remove_repo_library_links;
 use crate::store::remote::meta::remove_remote_skill_meta;
-use crate::store::remote::paths::checkout_path;
+use crate::store::remote::paths::safe_checkout_path;
+use crate::store::skills::{read_disabled_ids, write_disabled_ids};
 use crate::store::StorePaths;
 
 pub fn remove_pack(store: &StorePaths, name: &str, force: bool) -> Result<Vec<String>, SkmError> {
     store.ensure_initialized()?;
+    crate::util::validate_store_entry_name(name)?;
     let pack = read_pack(store, name)?;
 
     let refs = profiles_referencing_pack_prefix(store, name)?;
@@ -60,17 +62,14 @@ pub fn remove_pack(store: &StorePaths, name: &str, force: bool) -> Result<Vec<St
 
     let mut updated_profiles = Vec::new();
     if force && !refs.is_empty() {
-        let skill_ids = pack_skill_ids_for_removal(store, name)?;
+        let skill_ids = pack_skill_ids_for_removal(store, name, &refs)?;
         updated_profiles = remove_skills_from_profiles(store, &skill_ids)?;
         if !updated_profiles.is_empty() {
             progress::step(format!("updated profiles: {}", updated_profiles.join(", ")));
         }
     }
 
-    let skill_ids = {
-        use crate::store::remote::link::collect_repo_library_links;
-        collect_repo_library_links(store, name)?
-    };
+    let skill_ids = crate::store::packs::registry::collect_pack_skill_ids(store, &pack)?;
     for id in &skill_ids {
         remove_remote_skill_meta(store, id)?;
     }
@@ -84,16 +83,31 @@ pub fn remove_pack(store: &StorePaths, name: &str, force: bool) -> Result<Vec<St
         remove_repo_library_links(store, name)?;
     }
     if pack.is_remote() {
-        let checkout = checkout_path(store, pack.checkout_rel()?);
-        if checkout.exists() {
+        let checkout = safe_checkout_path(store, &pack)?;
+        if checkout.symlink_metadata().is_ok() {
             fs::remove_dir_all(&checkout)?;
         }
     }
     remove_bundle_meta(store, name)?;
+    prune_disabled_prefix(store, name)?;
     delete_pack_registry(store, name)?;
 
     rebuild_from_store(store)?;
     Ok(updated_profiles)
+}
+
+fn prune_disabled_prefix(store: &StorePaths, name: &str) -> Result<(), SkmError> {
+    let prefix = format!("{name}/");
+    let disabled = read_disabled_ids(store)?;
+    let remaining: Vec<String> = disabled
+        .iter()
+        .filter(|id| id.as_str() != name && !id.starts_with(&prefix))
+        .cloned()
+        .collect();
+    if remaining.len() != disabled.len() {
+        write_disabled_ids(store, &remaining)?;
+    }
+    Ok(())
 }
 
 fn remove_bundle_meta(store: &StorePaths, name: &str) -> Result<(), SkmError> {
@@ -104,11 +118,15 @@ fn remove_bundle_meta(store: &StorePaths, name: &str) -> Result<(), SkmError> {
     Ok(())
 }
 
-fn pack_skill_ids_for_removal(store: &StorePaths, name: &str) -> Result<Vec<String>, SkmError> {
+fn pack_skill_ids_for_removal(
+    store: &StorePaths,
+    name: &str,
+    refs: &[String],
+) -> Result<Vec<String>, SkmError> {
     let prefix = format!("{name}/");
     let mut ids = Vec::new();
-    for profile in profiles_referencing_pack_prefix(store, name)? {
-        for entry in load_profile(store, &profile)?.skill {
+    for profile in refs {
+        for entry in load_profile(store, profile)?.skill {
             if (entry.id == name || entry.id.starts_with(&prefix)) && !ids.contains(&entry.id) {
                 ids.push(entry.id);
             }

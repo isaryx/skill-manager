@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/isaryx/skill-manager/releases/tag/v0.8.0) - 2026-12-29
+
+### Security
+
+- **Remote URL, ref, and path hardening** — stricter GitHub `owner`/`repo` and `resolve_url` validation, URL userinfo redaction in stored metadata and errors, strict `validate_git_ref` checks with `--` separators, `GIT_TERMINAL_PROMPT=0`, `-c protocol.ext.allow=never`, `GIT_ALLOW_PROTOCOL=https:http:ssh:git:file`, `validate_checkout_rel`/`safe_checkout_path` containment checks, and atomic staging-directory clones that preserve pre-existing checkouts on failure.
+- **Store, sync, and symlink containment** — fail-closed ancestor canonicalization for dangling store-owned symlinks, `ensure_no_symlinks` on `TransferMode::Move`, symlink-only cleanup for remote library links, bounded symlink discovery, and strict `is_path_inside` / `validate_store_skill_id` checks.
+- **Atomic file writes & terminal sanitization** — hardened `atomic_write` (unique temp file, `sync_all`, permission preservation, cleanup on error), `.https_only(true)` for `ureq` requests in `pack browse`, and control-character sanitization via `progress::sanitize_text` across human CLI/error/doctor output.
+- **Install & update scripts** — inlined `resolve_latest_github_release` in `scripts/install.sh` (fixes piped `curl | bash` under `set -euo pipefail`), enforced `--proto '=https' --tlsv1.2`, validated redirects/version/checksum/non-symlink binary, scoped tarball extraction, strict SemVer prerelease comparison, and full control-character JSON escaping in `scripts/check-update.sh`.
+- **CI workflows** — restricted default `permissions: contents: read` in `ci.yml` and `release.yml`, added `macos-latest` matrix, `--locked --all-targets` clippy, piped install dry-run check, tag-vs-`Cargo.toml` check, and tag-gated release publishing with `contents: write`.
+
+### Changed
+
+- **Dependencies** — replaced `serde_yaml` (`0.9`) with `serde-saphyr` (`3`), replaced `chrono` with `jiff` (`0.2`), bumped `rusqlite` (`0.40` → `0.41`), removed unused `assert_fs` dev-dependency and redundant `package.homepage`, and refreshed transitive crates in `Cargo.lock` (`rustls`, `rustls-webpki`, `webpki-roots`, `rustix`, `serde_json`, `url`, `libsqlite3-sys`).
+- **Read-only inspection** — `skm doctor` and `validate_initialized_store` open `index.db` read-only (`open_index_readonly` with 5s `busy_timeout`) and no longer recreate a missing `index.db`.
+- **Tests** — added shared `src/test_support.rs` env guard lock, isolated command/git test helpers, `#[cfg(unix)]` guards on symlink tests, tightened JSON/behavior assertions, and regression coverage across unit and integration tests.
+
+### Fixed
+
+- **`skm doctor` on remote packs** — checks skill bundle boundaries against `store_root` (`is_skill_bundle_in`), preventing false `skill.missing_skill_md` diagnostics on symlinked remote packs; reports corrupt `.skm.toml` as `config.invalid` and isolates per-profile/per-remote errors.
+- **Local pack counts and renames** — added `collect_pack_skill_ids` so `pack ls` and pack rename count real skill directories for local packs and symlinks only for remote packs, and keep `disabled.toml` updated on rename/remove.
+- **Skill spec & hashing** — handled bare `SKILL.md`, CRLF, UTF-8 BOM, full-line `---`, char-count limits, and digit-leading names in `skill_spec`; fixed `hash_directory` to skip `.git/`, propagate walk errors, and stream length-delimited input.
+- **Linked worktrees, CLI, and TUI** — keyed worktree exclude blocks (`# BEGIN skm-managed:<name>`), avoided overwriting corrupt `config.toml`, kept `destroy` quiet when `active` is empty, preserved `pack ls` JSON compactness and UTF-8-safe commit truncation, checked stdin+stderr TTY for `pack browse`, and improved TUI styling/error propagation/filtering.
+- **Docs** — updated `README.md`, `docs/SPEC.md`, and `docs/DESIGN.md` to `0.8.0` and documented missing doctor codes, linked-worktree excludes, `--dry-run` `destroy`, and idempotent duplicate URL `pack add`.
+
 ## [0.7.3](https://github.com/isaryx/skill-manager/releases/tag/v0.7.3) - 2026-12-10
 
 ### Added

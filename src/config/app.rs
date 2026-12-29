@@ -69,9 +69,6 @@ pub fn try_read_app_config() -> Option<AppConfig> {
 
 pub fn write_app_config(store_path: &Path) -> Result<PathBuf, SkmError> {
     let path = app_config_path()?;
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
     let config = default_app_config(store_path);
     let content = toml::to_string_pretty(&config)?;
     crate::util::atomic_write(&path, content)?;

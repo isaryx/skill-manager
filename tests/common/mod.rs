@@ -17,6 +17,10 @@ pub fn with_env(home: &Path, store: &Path) -> Command {
     cmd.env("HOME", home)
         .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("SKM_STORE", store)
+        .env_remove("NO_COLOR")
+        .env_remove("CLICOLOR")
+        .env_remove("CLICOLOR_FORCE")
+        .env_remove("RUST_LOG")
         .current_dir(home);
     cmd
 }
@@ -74,7 +78,10 @@ pub fn git(project: &Path, args: &[&str]) {
 /// install seeds it with a comment block, which the exclude assertions would otherwise read as
 /// content skm left behind.
 pub fn git_init(project: &Path) {
-    git(project, &["init", "--quiet", "--template="]);
+    git(
+        project,
+        &["init", "--quiet", "--template=", "--initial-branch=main"],
+    );
 }
 
 pub fn git_available() -> bool {
@@ -88,6 +95,14 @@ pub fn git_succeeds(project: &Path, args: &[&str]) -> bool {
     ProcessCommand::new("git")
         .current_dir(project)
         .env("PRE_COMMIT_ALLOW_NO_CONFIG", "1")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ])
         .args(args)
         .status()
         .is_ok_and(|status| status.success())
@@ -96,6 +111,8 @@ pub fn git_succeeds(project: &Path, args: &[&str]) -> bool {
 pub fn git_exclude(project: &Path) -> PathBuf {
     let output = ProcessCommand::new("git")
         .current_dir(project)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .args([
             "rev-parse",
             "--path-format=absolute",
@@ -183,7 +200,8 @@ pub fn activate_docx(home: &Path, store: &Path) {
     write_skill(src.path(), "docx");
     with_env(home, store)
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])

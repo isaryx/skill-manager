@@ -20,9 +20,7 @@ pub fn run_use_profiles(store: &StorePaths, force_user: bool) -> Result<(), SkmE
     let setup = select_command_setup(&cwd, force_user)?;
     let profiles = list_profiles(store)?;
     let chosen = interactive_select_profiles(&profiles, &setup.setup.profile.active)?;
-    if !chosen.is_empty() {
-        ensure_nonempty_selection(store, &chosen)?;
-    }
+    ensure_nonempty_selection(store, &chosen)?;
     apply_active_profiles(store, setup, &chosen, ReconcileOptions::default())
 }
 

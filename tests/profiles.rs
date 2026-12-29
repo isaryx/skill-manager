@@ -75,7 +75,8 @@ fn profile_show_marks_active_profile() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -107,7 +108,8 @@ fn profile_rm_refuses_active_profile() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -137,7 +139,8 @@ fn profile_rm_refuses_active_in_project_setup() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])

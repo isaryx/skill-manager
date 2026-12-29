@@ -216,7 +216,8 @@ fn store_uses_app_config_when_env_unset() {
     init_project(home.path(), store.path());
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -272,7 +273,8 @@ fn no_color_disables_ansi_on_sync_progress() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -312,12 +314,22 @@ fn json_failure_emits_error_envelope_on_stderr() {
     let bare = TempDir::new().unwrap();
     init_project(home.path(), store.path());
 
-    with_env(home.path(), store.path())
+    let output = with_env(home.path(), store.path())
         .current_dir(bare.path())
         .args(["--json", "status"])
         .assert()
         .failure()
         .code(1)
-        .stderr(predicate::str::contains("\"ok\":false"))
-        .stderr(predicate::str::contains("\"code\":\"config.not_found\""));
+        .stdout(predicate::str::is_empty())
+        .get_output()
+        .stderr
+        .clone();
+    let json: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(json["ok"], false);
+    assert_eq!(json["error"]["code"], "config.not_found");
+    assert_eq!(json["error"]["retryable"], false);
+    assert!(json["error"]["message"]
+        .as_str()
+        .is_some_and(|s| !s.is_empty()));
+    assert!(json["error"].get("operation").is_none());
 }

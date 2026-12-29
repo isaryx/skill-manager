@@ -179,11 +179,17 @@ pub fn reconcile_with_setup(
     // sees a store-owned link that the exclude block does not yet cover.
     let mut excludes = Vec::with_capacity(targets.len());
     for target in &targets {
-        fs::create_dir_all(&target.dir)?;
+        if !placements.is_empty() {
+            fs::create_dir_all(&target.dir)?;
+        }
         let wired_names: Vec<String> = placements
             .iter()
             .filter(|placement| {
                 !is_foreign_occupant(&target.dir.join(&placement.name), &store_root)
+                    && placement
+                        .source
+                        .canonicalize()
+                        .is_ok_and(|src| is_path_inside(&store_root, &src))
             })
             .map(|placement| placement.name.clone())
             .collect();
@@ -203,9 +209,11 @@ pub fn reconcile_with_setup(
             progress::step(format!("{}: {}", target.agent, display_path(&target.dir)));
         }
         remove_dangling_store_symlinks(&target.dir, &store_root)?;
-        clean_target(&target.dir, &store_root, &desired_names, false)?;
+        clean_target(&target.dir, &store_root, &desired_names)?;
         prune_empty_skill_dirs(&target.dir)?;
-        apply_placements(&target.dir, &placements, &store_root, false)?;
+        if !placements.is_empty() {
+            apply_placements(&target.dir, &placements, &store_root)?;
+        }
     }
 
     crate::store::remote::record_all_remote_skill_syncs(
@@ -343,18 +351,11 @@ fn remove_dangling_store_symlinks(target: &Path, store_root: &Path) -> Result<()
     })
 }
 
-fn clean_target(
-    target: &Path,
-    store_root: &Path,
-    desired: &HashSet<&str>,
-    dry_run: bool,
-) -> Result<(), SkmError> {
+fn clean_target(target: &Path, store_root: &Path, desired: &HashSet<&str>) -> Result<(), SkmError> {
     walk_store_owned_symlinks(target, store_root, |path, rel| {
         if !desired.contains(rel.as_str()) {
-            progress::unwired(&rel, dry_run);
-            if !dry_run {
-                fs::remove_file(path)?;
-            }
+            progress::unwired(&rel, false);
+            fs::remove_file(path)?;
         }
         Ok(())
     })
@@ -402,42 +403,32 @@ fn apply_placements(
     target: &Path,
     placements: &[SkillPlacement],
     store_root: &Path,
-    dry_run: bool,
 ) -> Result<(), SkmError> {
-    if !dry_run {
-        fs::create_dir_all(target)?;
-    }
+    fs::create_dir_all(target)?;
     for placement in placements {
         let link_path = target.join(&placement.name);
         if is_foreign_occupant(&link_path, store_root) {
-            progress::skipped_conflict(&placement.name, dry_run);
+            progress::skipped_conflict(&placement.name, false);
             continue;
         }
 
-        let source = placement
-            .source
-            .canonicalize()
-            .unwrap_or(placement.source.clone());
+        let Ok(source) = placement.source.canonicalize() else {
+            progress::skipped_conflict(&placement.name, false);
+            continue;
+        };
         if !is_path_inside(store_root, &source) {
-            progress::skipped_conflict(&placement.name, dry_run);
+            progress::skipped_conflict(&placement.name, false);
             continue;
         }
 
-        if link_path.exists() && is_store_owned_symlink(&link_path, store_root) {
+        if is_store_owned_symlink(&link_path, store_root) {
             if let Some(current) = resolve_link_target(&link_path) {
                 if current == source {
                     continue;
                 }
             }
-            progress::unwired(&placement.name, dry_run);
-            if !dry_run {
-                fs::remove_file(&link_path)?;
-            }
-        }
-
-        if dry_run {
-            progress::wired(&placement.name, true);
-            continue;
+            progress::unwired(&placement.name, false);
+            fs::remove_file(&link_path)?;
         }
 
         #[cfg(unix)]
@@ -577,9 +568,9 @@ mod tests {
 
         let target = root.path().join("agent");
         fs::create_dir_all(&target).unwrap();
+        let foreign_target = root.path().join("does-not-exist");
         // A hand-created broken symlink occupies the placement name.
-        std::os::unix::fs::symlink(root.path().join("does-not-exist"), target.join("docx"))
-            .unwrap();
+        std::os::unix::fs::symlink(&foreign_target, target.join("docx")).unwrap();
 
         let placements = vec![SkillPlacement {
             store_id: "docx".into(),
@@ -588,10 +579,15 @@ mod tests {
         }];
 
         let store_canon = store_root.canonicalize().unwrap();
-        let result = apply_placements(&target, &placements, &store_canon, false);
+        let result = apply_placements(&target, &placements, &store_canon);
         assert!(
             result.is_ok(),
             "a foreign dangling symlink at the placement name should be skipped as a conflict, not error: {result:?}"
+        );
+        assert_eq!(
+            fs::read_link(target.join("docx")).unwrap(),
+            foreign_target,
+            "foreign dangling symlink must be left untouched"
         );
     }
 
@@ -613,7 +609,7 @@ mod tests {
         let store_canon = store_root.canonicalize().unwrap();
         unwire_all(&target, &store_canon, false).unwrap();
 
-        assert!(!target.join("docx").exists());
+        assert!(target.join("docx").symlink_metadata().is_err());
         assert!(project.join("SKILL.md").is_file());
         assert!(project.join("scripts").is_dir());
     }
@@ -626,7 +622,8 @@ mod tests {
         let target = root.path().join("agent");
         fs::create_dir_all(target.join("engineering")).unwrap();
 
-        unwire_all(&target, &store_root, false).unwrap();
+        let store_canon = store_root.canonicalize().unwrap();
+        unwire_all(&target, &store_canon, false).unwrap();
 
         assert!(!target.join("engineering").exists());
         assert!(target.is_dir());

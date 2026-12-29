@@ -7,7 +7,7 @@ use crate::config::{PackKind, PackRegistration, PACK_VERSION};
 use crate::error::SkmError;
 use crate::progress;
 use crate::store::packs::paths::{pack_registry_file, packs_dir};
-use crate::store::remote::url::{normalize_url, suggest_alias};
+use crate::store::remote::url::{canonical_repo_key, suggest_alias};
 use crate::store::StorePaths;
 use crate::util::validate_store_entry_name;
 
@@ -38,6 +38,7 @@ pub fn list_remote_packs(store: &StorePaths) -> Result<Vec<PackRegistration>, Sk
 }
 
 pub fn read_pack(store: &StorePaths, name: &str) -> Result<PackRegistration, SkmError> {
+    validate_store_entry_name(name)?;
     let path = pack_registry_file(store, name);
     if !path.is_file() {
         return Err(SkmError::PackNotFound(name.to_string()));
@@ -46,13 +47,14 @@ pub fn read_pack(store: &StorePaths, name: &str) -> Result<PackRegistration, Skm
 }
 
 pub fn write_pack(store: &StorePaths, reg: &PackRegistration) -> Result<(), SkmError> {
-    std::fs::create_dir_all(packs_dir(store))?;
+    validate_store_entry_name(&reg.name)?;
     let content = toml::to_string_pretty(reg)?;
-    std::fs::write(pack_registry_file(store, &reg.name), content)?;
+    crate::util::atomic_write(&pack_registry_file(store, &reg.name), content)?;
     Ok(())
 }
 
 pub fn delete_pack_registry(store: &StorePaths, name: &str) -> Result<(), SkmError> {
+    validate_store_entry_name(name)?;
     let path = pack_registry_file(store, name);
     if path.is_file() {
         std::fs::remove_file(path)?;
@@ -60,11 +62,14 @@ pub fn delete_pack_registry(store: &StorePaths, name: &str) -> Result<(), SkmErr
     Ok(())
 }
 
-pub fn find_remote_by_url(store: &StorePaths, url: &str) -> Result<Option<PackRegistration>, SkmError> {
-    let needle = normalize_url(url);
+pub fn find_remote_by_url(
+    store: &StorePaths,
+    url: &str,
+) -> Result<Option<PackRegistration>, SkmError> {
+    let needle = canonical_repo_key(url);
     for pack in list_remote_packs(store)? {
         if let Some(pack_url) = &pack.url {
-            if normalize_url(pack_url) == needle {
+            if canonical_repo_key(pack_url) == needle {
                 return Ok(Some(pack));
             }
         }
@@ -76,7 +81,7 @@ pub fn pack_name_in_use(store: &StorePaths, name: &str) -> Result<bool, SkmError
     if pack_registry_file(store, name).is_file() {
         return Ok(true);
     }
-    Ok(store.skill_dir(name).exists())
+    Ok(store.skill_dir(name).symlink_metadata().is_ok())
 }
 
 pub fn occupant_label(store: &StorePaths, name: &str) -> Result<String, SkmError> {
@@ -89,7 +94,7 @@ pub fn occupant_label(store: &StorePaths, name: &str) -> Result<String, SkmError
             ),
         });
     }
-    if store.skill_dir(name).exists() {
+    if store.skill_dir(name).symlink_metadata().is_ok() {
         return Ok(format!("unpackaged store path `{name}/`"));
     }
     Ok(format!("name `{name}`"))
@@ -126,7 +131,10 @@ pub fn resolve_pack_name(
         )));
     }
 
-    progress::warn(format!("pack `{requested}` is already in use ({})", occupant_label(store, requested)?));
+    progress::warn(format!(
+        "pack `{requested}` is already in use ({})",
+        occupant_label(store, requested)?
+    ));
     progress::step(format!("suggested pack name: `{suggestion}`"));
 
     if !io::stdin().is_terminal() {
@@ -152,13 +160,35 @@ pub fn resolve_pack_name(
     Ok(chosen)
 }
 
+pub fn collect_pack_skill_ids(
+    store: &StorePaths,
+    pack: &PackRegistration,
+) -> Result<Vec<String>, SkmError> {
+    if pack.is_remote() {
+        return crate::store::remote::link::collect_repo_library_links(store, &pack.name);
+    }
+    let root = store.skill_dir(&pack.name);
+    if !root.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut ids = Vec::new();
+    for path in crate::util::discover_all_skill_dirs(&root)? {
+        if let Some(id) = crate::util::path_to_store_skill_id(store.root(), &path) {
+            ids.push(id);
+        }
+    }
+    ids.sort();
+    ids.dedup();
+    Ok(ids)
+}
+
 pub fn new_local_pack(
     name: impl Into<String>,
     source_path: impl Into<String>,
     transfer: impl Into<String>,
     imported_at: impl Into<String>,
 ) -> PackRegistration {
-    let now = chrono::Utc::now().to_rfc3339();
+    let now = jiff::Timestamp::now().to_string();
     PackRegistration {
         version: PACK_VERSION,
         name: name.into(),
@@ -187,10 +217,7 @@ fn read_pack_file(path: &Path) -> Result<PackRegistration, SkmError> {
         if stem != reg.name {
             return Err(SkmError::InvalidStore {
                 path: path.to_path_buf(),
-                message: format!(
-                    "registry name `{}` does not match file `{stem}`",
-                    reg.name
-                ),
+                message: format!("registry name `{}` does not match file `{stem}`", reg.name),
             });
         }
     }

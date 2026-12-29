@@ -410,7 +410,8 @@ fn local_exclude_covers_every_agent_directory() {
     write_skill(src.path(), "docx");
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -449,7 +450,8 @@ fn setup_agents_drops_the_removed_agent_from_local_exclude() {
     write_skill(src.path(), "docx");
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -477,4 +479,83 @@ fn setup_agents_drops_the_removed_agent_from_local_exclude() {
     let body = fs::read_to_string(git_exclude(project.path())).unwrap();
     assert!(!body.contains("/.claude/skills/docx"), "{body}");
     assert!(body.contains("/.cursor/skills/docx"), "{body}");
+}
+
+#[test]
+fn linked_git_worktrees_keep_separate_exclude_blocks() {
+    if !git_available() {
+        return;
+    }
+
+    let home = TempDir::new().unwrap();
+    let store = TempDir::new().unwrap();
+    let src = TempDir::new().unwrap();
+    let main_wt = TempDir::new().unwrap();
+    let extra_wt_parent = TempDir::new().unwrap();
+    let linked_wt = extra_wt_parent.path().join("linked");
+
+    git_init(main_wt.path());
+    git(
+        main_wt.path(),
+        &["config", "user.email", "test@example.com"],
+    );
+    git(main_wt.path(), &["config", "user.name", "test"]);
+    fs::write(main_wt.path().join("README.md"), "# repo\n").unwrap();
+    git(main_wt.path(), &["add", "README.md"]);
+    git(main_wt.path(), &["commit", "-m", "init", "--quiet"]);
+    git(
+        main_wt.path(),
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "wt-branch",
+            linked_wt.to_str().unwrap(),
+            "--quiet",
+        ],
+    );
+
+    write_skill(src.path(), "alpha");
+    write_skill(src.path(), "beta");
+    with_env(home.path(), store.path())
+        .current_dir(main_wt.path())
+        .args(["init", "--agent", "claude-code"])
+        .assert()
+        .success();
+    for name in ["alpha", "beta"] {
+        with_env(home.path(), store.path())
+            .args([
+                "pack",
+                "import",
+                src.path().join(name).to_str().unwrap(),
+                "--copy",
+            ])
+            .assert()
+            .success();
+    }
+    write_profile(store.path(), "p-alpha", &["alpha"]);
+    write_profile(store.path(), "p-beta", &["beta"]);
+
+    with_env(home.path(), store.path())
+        .current_dir(main_wt.path())
+        .args(["add-profile", "p-alpha"])
+        .assert()
+        .success();
+
+    with_env(home.path(), store.path())
+        .current_dir(&linked_wt)
+        .args(["init", "--agent", "cursor"])
+        .assert()
+        .success();
+    with_env(home.path(), store.path())
+        .current_dir(&linked_wt)
+        .args(["add-profile", "p-beta"])
+        .assert()
+        .success();
+
+    let shared_exclude = git_exclude(main_wt.path());
+    assert_eq!(shared_exclude, git_exclude(&linked_wt));
+    let body = fs::read_to_string(&shared_exclude).unwrap();
+    assert!(body.contains("/.claude/skills/alpha"), "{body}");
+    assert!(body.contains("/.cursor/skills/beta"), "{body}");
 }

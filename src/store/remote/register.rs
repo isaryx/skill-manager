@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use chrono::Utc;
+use jiff::Timestamp;
 
 use crate::config::{PackKind, PackRegistration, SkillMeta, PACK_VERSION};
 use crate::db::rebuild_from_store;
@@ -12,12 +12,15 @@ use crate::store::remote::discover::{find_skills_root, list_repo_skills};
 use crate::store::remote::git::{clone_repo, current_commit};
 use crate::store::remote::link::{collect_repo_library_links, install_library_symlinks};
 use crate::store::remote::meta::{record_remote_skill_sync, RemoteSyncRecord};
-use crate::store::remote::paths::{checkout_path, remotes_dir};
+use crate::store::remote::paths::{checkout_path, remotes_dir, safe_checkout_path};
 use crate::store::remote::registry::resolve_alias;
-use crate::store::remote::url::{checkout_relative_from_url, name_from_url, resolve_url};
+use crate::store::remote::url::{
+    checkout_relative_from_url, name_from_url, redact_url_userinfo, resolve_url,
+};
 use crate::store::{write_meta, StorePaths};
-use crate::util::skill_spec::check_skill_specs_for_import;
 use crate::util::hash_directory;
+use crate::util::is_path_inside;
+use crate::util::skill_spec::check_skill_specs_for_import;
 
 pub fn register_repo(
     store: &StorePaths,
@@ -29,6 +32,7 @@ pub fn register_repo(
     store.ensure_initialized()?;
 
     let url = resolve_url(ref_str)?;
+    let stored_url = redact_url_userinfo(&url);
     if let Some(existing) = find_remote_by_url(store, &url)? {
         progress::step(format!(
             "remote already registered as pack `{}`",
@@ -42,75 +46,118 @@ pub fn register_repo(
     }
 
     let default_alias = name_from_url(ref_str)?;
-    let alias = resolve_alias(store, &url, &default_alias, name_override)?;
+    let alias = resolve_alias(store, &stored_url, &default_alias, name_override)?;
     let checkout_rel = checkout_relative_from_url(&url)?;
 
-    fs::create_dir_all(remotes_dir(store))?;
+    let remotes = remotes_dir(store);
+    fs::create_dir_all(&remotes)?;
     let checkout = checkout_path(store, &checkout_rel);
-
-    if let Err(err) = clone_repo(&url, &checkout, pin) {
-        if checkout.exists() {
-            let _ = fs::remove_dir_all(&checkout);
-        }
-        return Err(err);
+    if !is_path_inside(&remotes, &checkout) || checkout == remotes {
+        return Err(SkmError::Usage(format!(
+            "invalid remote checkout path: {checkout_rel}"
+        )));
+    }
+    if checkout.symlink_metadata().is_ok() {
+        return Err(SkmError::Usage(format!(
+            "checkout path already exists: {}",
+            checkout.display()
+        )));
     }
 
-    let skills_root = match find_skills_root(&checkout)? {
-        Some(root) => root,
-        None => {
+    // Clone into a fresh sibling temp directory so a failed clone can never delete a
+    // pre-existing checkout directory at `checkout`.
+    let staging = remotes.join(format!(".staging-{}-{}", alias, std::process::id()));
+    if staging.symlink_metadata().is_ok() {
+        let _ = fs::remove_dir_all(&staging);
+    }
+    if let Err(err) = clone_repo(&url, &staging, pin) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(err);
+    }
+    if let Some(parent) = checkout.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    if let Err(err) = fs::rename(&staging, &checkout) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(SkmError::Io(err));
+    }
+
+    let skills_root = match find_skills_root(&checkout) {
+        Ok(Some(root)) => root,
+        Ok(None) => {
             progress::warn(format!(
                 "no skills discovered in pack `{alias}`; registry kept for retry"
             ));
-            write_empty_registration(store, &alias, &url, &checkout_rel, pin)?;
+            if let Err(err) =
+                write_empty_registration(store, &alias, &stored_url, &checkout_rel, pin)
+            {
+                let _ = fs::remove_dir_all(&checkout);
+                return Err(err);
+            }
             rebuild_from_store(store)?;
             return Ok(Vec::new());
         }
+        Err(err) => {
+            let _ = fs::remove_dir_all(&checkout);
+            return Err(err);
+        }
     };
 
-    let skills = list_repo_skills(&checkout, &skills_root, &alias)?;
-    let skill_paths: Vec<PathBuf> = skills.iter().map(|(_, p)| p.clone()).collect();
-    if let Err(err) = check_skill_specs_for_import(&skill_paths, strict, None) {
-        let _ = fs::remove_dir_all(&checkout);
-        return Err(err);
-    }
+    let result = (|| -> Result<Vec<String>, SkmError> {
+        let skills = list_repo_skills(&checkout, &skills_root, &alias)?;
+        let skill_paths: Vec<PathBuf> = skills.iter().map(|(_, p)| p.clone()).collect();
+        check_skill_specs_for_import(&skill_paths, strict, None)?;
 
-    let commit = current_commit(&checkout)?;
-    let now = Utc::now().to_rfc3339();
-    let reg = PackRegistration {
-        version: PACK_VERSION,
-        name: alias.clone(),
-        kind: PackKind::Remote,
-        updated_at: now.clone(),
-        url: Some(url.clone()),
-        checkout: Some(checkout_rel),
-        commit: Some(commit.clone()),
-        skills_root: Some(skills_root.segment.clone()),
-        cloned_at: Some(now.clone()),
-        last_pull_error: None,
-        pin: pin.map(ToString::to_string),
-        source_path: None,
-        transfer: None,
-        imported_at: None,
+        let commit = current_commit(&checkout)?;
+        let now = Timestamp::now().to_string();
+        let reg = PackRegistration {
+            version: PACK_VERSION,
+            name: alias.clone(),
+            kind: PackKind::Remote,
+            updated_at: now.clone(),
+            url: Some(stored_url.clone()),
+            checkout: Some(checkout_rel),
+            commit: Some(commit.clone()),
+            skills_root: Some(skills_root.segment.clone()),
+            cloned_at: Some(now.clone()),
+            last_pull_error: None,
+            pin: pin.map(ToString::to_string),
+            source_path: None,
+            transfer: None,
+            imported_at: None,
+        };
+        write_pack(store, &reg)?;
+
+        let checkout_abs = checkout.canonicalize().unwrap_or_else(|_| checkout.clone());
+        let meta = SkillMeta {
+            source_type: "remote".to_string(),
+            path: checkout_abs.to_string_lossy().into_owned(),
+            hash: hash_directory(&checkout)?,
+            imported_at: now.clone(),
+            transfer: "clone".to_string(),
+            repo_name: Some(alias.clone()),
+            remote_url: Some(stored_url),
+            commit: Some(commit),
+            synced_at: None,
+        };
+        write_meta(store, &alias, &toml::to_string_pretty(&meta)?)?;
+
+        let installed = install_library_symlinks(store, &alias, &skills)?;
+        record_remote_skill_sync(store, &reg, &skills, &checkout, RemoteSyncRecord::Full)?;
+        rebuild_from_store(store)?;
+        Ok(installed)
+    })();
+
+    let installed = match result {
+        Ok(installed) => installed,
+        Err(err) => {
+            let _ = crate::store::remote::link::remove_repo_library_links(store, &alias);
+            let _ = crate::store::remove_skill_meta(store, &alias);
+            let _ = crate::store::packs::registry::delete_pack_registry(store, &alias);
+            let _ = fs::remove_dir_all(&checkout);
+            return Err(err);
+        }
     };
-    write_pack(store, &reg)?;
-
-    let checkout_abs = checkout.canonicalize().unwrap_or_else(|_| checkout.clone());
-    let meta = SkillMeta {
-        source_type: "remote".to_string(),
-        path: checkout_abs.to_string_lossy().into_owned(),
-        hash: hash_directory(&checkout)?,
-        imported_at: now.clone(),
-        transfer: "clone".to_string(),
-        repo_name: Some(alias.clone()),
-        remote_url: Some(url),
-        commit: Some(commit),
-        synced_at: None,
-    };
-    write_meta(store, &alias, &toml::to_string_pretty(&meta)?)?;
-
-    let installed = install_library_symlinks(store, &alias, &skills)?;
-    record_remote_skill_sync(store, &reg, &skills, &checkout, RemoteSyncRecord::Full)?;
-    rebuild_from_store(store)?;
 
     if installed.is_empty() {
         progress::warn(format!("no skills linked from pack `{alias}`"));
@@ -129,25 +176,25 @@ fn write_empty_registration(
     checkout_rel: &str,
     pin: Option<&str>,
 ) -> Result<(), SkmError> {
-    let checkout = checkout_path(store, checkout_rel);
-    let commit = current_commit(&checkout)?;
-    let now = Utc::now().to_rfc3339();
-    let reg = PackRegistration {
+    let now = Timestamp::now().to_string();
+    let mut reg = PackRegistration {
         version: PACK_VERSION,
         name: alias.to_string(),
         kind: PackKind::Remote,
         updated_at: now.clone(),
-        url: Some(url.to_string()),
+        url: Some(redact_url_userinfo(url)),
         checkout: Some(checkout_rel.to_string()),
-        commit: Some(commit),
+        commit: None,
         skills_root: Some(String::new()),
-        cloned_at: Some(now.clone()),
+        cloned_at: Some(now),
         last_pull_error: None,
         pin: pin.map(ToString::to_string),
         source_path: None,
         transfer: None,
         imported_at: None,
     };
+    let checkout = safe_checkout_path(store, &reg)?;
+    reg.commit = Some(current_commit(&checkout)?);
     write_pack(store, &reg)?;
     Ok(())
 }

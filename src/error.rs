@@ -158,9 +158,7 @@ pub enum SkmError {
     #[error("pack not found: {0}")]
     PackNotFound(String),
 
-    #[error(
-        "pack `{name}` is referenced by profiles: {profiles}; pass --force to remove anyway"
-    )]
+    #[error("pack `{name}` is referenced by profiles: {profiles}; pass --force to remove anyway")]
     PackReferencedByProfiles { name: String, profiles: String },
 
     #[error("library link for `{id}` is occupied: {path}")]
@@ -344,10 +342,11 @@ pub fn print_error(err: &SkmError, verbose: bool, json: bool) {
         eprintln!(
             "{}",
             serde_json::to_string(&envelope).unwrap_or_else(|_| {
+                let escaped_msg = serde_json::to_string(&err.leaf().to_string())
+                    .unwrap_or_else(|_| "\"internal error\"".to_string());
                 format!(
-                    r#"{{"ok":false,"error":{{"code":"{}","message":"{}","retryable":false}}}}"#,
-                    err.code(),
-                    err.leaf()
+                    r#"{{"ok":false,"error":{{"code":"{}","message":{escaped_msg},"retryable":false}}}}"#,
+                    err.code()
                 )
             })
         );
@@ -357,28 +356,34 @@ pub fn print_error(err: &SkmError, verbose: bool, json: bool) {
         print_error_verbose(err);
         return;
     }
-    eprintln!("error: {}", err.leaf());
+    eprintln!(
+        "error: {}",
+        crate::progress::sanitize_text(&err.leaf().to_string())
+    );
 }
 
 fn print_error_verbose(err: &SkmError) {
     match err {
         SkmError::WithContext { operation, source } => {
-            eprintln!("error: {operation}");
+            eprintln!("error: {}", crate::progress::sanitize_text(operation));
             eprint!("  caused by: ");
             print_error_verbose_inner(source);
         }
-        other => eprintln!("error: {other}"),
+        other => eprintln!(
+            "error: {}",
+            crate::progress::sanitize_text(&other.to_string())
+        ),
     }
 }
 
 fn print_error_verbose_inner(err: &SkmError) {
     match err {
         SkmError::WithContext { operation, source } => {
-            eprintln!("{operation}");
+            eprintln!("{}", crate::progress::sanitize_text(operation));
             eprint!("  caused by: ");
             print_error_verbose_inner(source);
         }
-        other => eprintln!("{other}"),
+        other => eprintln!("{}", crate::progress::sanitize_text(&other.to_string())),
     }
 }
 
@@ -427,11 +432,15 @@ mod tests {
 
     #[test]
     fn json_envelope_uses_leaf_message_and_code() {
-        let err = SkmError::ProfileNotFound("work".into());
+        let err = SkmError::ProfileNotFound("work".into()).op("loading profile");
         let envelope = err.to_json(false);
         assert_eq!(envelope.error.code, "profile.not_found");
         assert!(envelope.error.message.contains("work"));
         assert!(!envelope.error.retryable);
         assert!(envelope.error.operation.is_none());
+
+        let verbose = err.to_json(true);
+        assert_eq!(verbose.error.operation.as_deref(), Some("loading profile"));
+        assert_eq!(verbose.error.code, "profile.not_found");
     }
 }

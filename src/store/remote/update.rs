@@ -1,4 +1,4 @@
-use chrono::Utc;
+use jiff::Timestamp;
 
 use crate::config::SkillMeta;
 use crate::db::rebuild_from_store;
@@ -8,8 +8,9 @@ use crate::store::remote::discover::{find_skills_root, list_repo_skills};
 use crate::store::remote::git::update_checkout;
 use crate::store::remote::link::refresh_library_symlinks;
 use crate::store::remote::meta::{record_remote_skill_sync, RemoteSyncRecord};
-use crate::store::remote::paths::checkout_path_for_reg;
+use crate::store::remote::paths::safe_checkout_path;
 use crate::store::remote::registry::{list_repos, read_repo, write_repo};
+use crate::store::remote::url::redact_url_userinfo;
 use crate::store::{write_meta, StorePaths};
 use crate::util::hash_directory;
 
@@ -37,12 +38,15 @@ pub fn pull_remotes(store: &StorePaths, options: PullOptions) -> Result<(), SkmE
             progress::step(format!(
                 "(dry-run) would pull pack `{}` from {}",
                 reg.name,
-                reg.url.as_deref().unwrap_or("unknown")
+                reg.url
+                    .as_deref()
+                    .map(redact_url_userinfo)
+                    .unwrap_or_else(|| "unknown".to_string())
             ));
             continue;
         }
 
-        let checkout = checkout_path_for_reg(store, &reg);
+        let checkout = safe_checkout_path(store, &reg)?;
         if !checkout.is_dir() {
             progress::warn(format!(
                 "checkout missing for `{}`: {}",
@@ -54,23 +58,28 @@ pub fn pull_remotes(store: &StorePaths, options: PullOptions) -> Result<(), SkmE
 
         match update_checkout(&checkout, reg.pin.as_deref()) {
             Ok(commit) => match refresh_repo_after_pull(store, &reg.name, &commit) {
-                Ok(()) => any_pulled = true,
+                Ok(skills_root) => {
+                    let mut updated = reg;
+                    updated.commit = Some(commit);
+                    updated.skills_root = skills_root;
+                    updated.updated_at = Timestamp::now().to_string();
+                    updated.last_pull_error = None;
+                    write_repo(store, &updated)?;
+                    any_pulled = true;
+                }
                 Err(err) => {
-                    progress::warn(format!(
-                        "refresh failed for `{}`: {}",
-                        reg.name,
-                        err.leaf()
-                    ));
+                    progress::warn(format!("refresh failed for `{}`: {}", reg.name, err.leaf()));
                     let mut failed = reg;
+                    failed.commit = Some(commit);
                     failed.last_pull_error = Some(err.leaf().to_string());
-                    write_repo(store, &failed)?;
+                    let _ = write_repo(store, &failed);
                 }
             },
             Err(err) => {
                 progress::warn(format!("pull failed for `{}`: {}", reg.name, err.leaf()));
                 let mut failed = reg;
                 failed.last_pull_error = Some(err.leaf().to_string());
-                write_repo(store, &failed)?;
+                let _ = write_repo(store, &failed);
             }
         }
     }
@@ -86,20 +95,15 @@ pub fn refresh_repo_after_pull(
     store: &StorePaths,
     name: &str,
     commit: &str,
-) -> Result<(), SkmError> {
+) -> Result<Option<String>, SkmError> {
     let reg = read_repo(store, name)?;
-    let checkout = checkout_path_for_reg(store, &reg);
+    let checkout = safe_checkout_path(store, &reg)?;
 
     let skills_root = match find_skills_root(&checkout)? {
         Some(root) => root,
         None => {
             refresh_library_symlinks(store, &reg.name, &[])?;
-            let mut updated = reg;
-            updated.commit = Some(commit.to_string());
-            updated.updated_at = Utc::now().to_rfc3339();
-            updated.last_pull_error = None;
-            write_repo(store, &updated)?;
-            return Ok(());
+            return Ok(Some(String::new()));
         }
     };
 
@@ -125,19 +129,15 @@ pub fn refresh_repo_after_pull(
 
     let mut updated = reg;
     updated.commit = Some(commit.to_string());
-    updated.skills_root = Some(skills_root.segment);
-    updated.updated_at = Utc::now().to_rfc3339();
-    updated.last_pull_error = None;
-    write_repo(store, &updated)?;
-
+    updated.skills_root = Some(skills_root.segment.clone());
     record_remote_skill_sync(store, &updated, &skills, &checkout, RemoteSyncRecord::Full)?;
 
-    Ok(())
+    Ok(Some(skills_root.segment))
 }
 
 pub fn skill_count_for_repo(store: &StorePaths, alias: &str) -> Result<usize, SkmError> {
     let reg = read_repo(store, alias)?;
-    let checkout = checkout_path_for_reg(store, &reg);
+    let checkout = safe_checkout_path(store, &reg)?;
     if !checkout.is_dir() {
         return Ok(0);
     }

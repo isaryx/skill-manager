@@ -15,11 +15,45 @@ set -euo pipefail
 
 GITHUB_REPO="isaryx/skill-manager"
 BINARY_NAME="skm"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=lib/github-release.sh
-source "${SCRIPT_DIR}/lib/github-release.sh"
 DEFAULT_INSTALL_DIR="${HOME}/.local/bin"
 tmpdir=""
+
+# Inlined so `curl -fsSL .../install.sh | bash` works without local helper files.
+resolve_latest_github_release() {
+  local repo="${1:-${GITHUB_REPO:-}}"
+  local tag
+
+  [[ -n "$repo" ]] || return 1
+
+  if command -v gh >/dev/null 2>&1; then
+    if tag="$(gh release view --repo "${repo}" --json tagName -q .tagName 2>/dev/null)"; then
+      tag="${tag#v}"
+      [[ -n "$tag" ]] || return 1
+      printf '%s' "$tag"
+      return 0
+    fi
+  fi
+
+  if ! command -v curl >/dev/null 2>&1; then
+    return 1
+  fi
+
+  if ! tag="$(
+    curl --proto '=https' --tlsv1.2 -fsSLI -o /dev/null -w '%{url_effective}' \
+      "https://github.com/${repo}/releases/latest"
+  )"; then
+    return 1
+  fi
+
+  case "$tag" in
+    */releases/tag/*) tag="${tag##*/releases/tag/}" ;;
+    *) return 1 ;;
+  esac
+  tag="${tag%%[?#]*}"
+  tag="${tag#v}"
+  [[ -n "$tag" ]] || return 1
+  printf '%s' "$tag"
+}
 
 cleanup() {
   if [[ -n "$tmpdir" && -d "$tmpdir" ]]; then
@@ -108,17 +142,26 @@ detect_platform() {
   esac
 }
 
+validate_version() {
+  local version="$1"
+  if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+    usage_error "invalid version string: ${version}"
+  fi
+}
+
 resolve_version() {
   local version
 
   if [[ -n "${version_arg:-}" ]]; then
     version="${version_arg#v}"
+    validate_version "$version"
     printf '%s' "$version"
     return 0
   fi
 
   if [[ -n "${SKM_VERSION:-}" ]]; then
     version="${SKM_VERSION#v}"
+    validate_version "$version"
     printf '%s' "$version"
     return 0
   fi
@@ -129,6 +172,7 @@ resolve_version() {
     fi
     die "could not determine latest release version"
   fi
+  validate_version "$version"
   printf '%s' "$version"
 }
 
@@ -151,12 +195,21 @@ verify_checksum() {
   checksums_url="https://github.com/${GITHUB_REPO}/releases/download/v${version}/SHA256SUMS"
 
   if ! expected="$(
-    curl -fsSL "$checksums_url" | awk -v name="$archive_name" '$2 == name { print $1; exit }'
+    curl --proto '=https' --tlsv1.2 -fsSL "$checksums_url" | awk -v name="$archive_name" '
+      {
+        file = $2
+        sub(/^\*/, "", file)
+        if (file == name) { print $1; exit }
+      }'
   )"; then
     die "failed to download checksums from ${checksums_url}"
   fi
 
   [[ -n "$expected" ]] || die "checksum not found in SHA256SUMS for ${archive_name}"
+  if [[ ! "$expected" =~ ^[0-9a-fA-F]{64}$ ]]; then
+    die "invalid checksum format in SHA256SUMS for ${archive_name}"
+  fi
+  expected="$(printf '%s' "$expected" | tr '[:upper:]' '[:lower:]')"
 
   actual="$(sha256_file "$archive_path")"
   if [[ "$actual" != "$expected" ]]; then
@@ -268,7 +321,7 @@ main() {
 
   tmpdir="$(mktemp -d)"
 
-  if ! curl -fsSL "$download_url" -o "${tmpdir}/${archive}"; then
+  if ! curl --proto '=https' --tlsv1.2 -fsSL "$download_url" -o "${tmpdir}/${archive}"; then
     die "failed to download ${download_url}"
   fi
 
@@ -277,8 +330,8 @@ main() {
     log "checksum verified"
   fi
 
-  COPYFILE_DISABLE=1 tar -xzf "${tmpdir}/${archive}" -C "$tmpdir"
-  [[ -f "${tmpdir}/${BINARY_NAME}" ]] || die "archive did not contain ${BINARY_NAME}"
+  tar -xzf "${tmpdir}/${archive}" -C "$tmpdir" -- "${BINARY_NAME}"
+  [[ -f "${tmpdir}/${BINARY_NAME}" && ! -L "${tmpdir}/${BINARY_NAME}" ]] || die "archive did not contain regular file ${BINARY_NAME}"
 
   mkdir -p "$install_dir"
   install -m 755 "${tmpdir}/${BINARY_NAME}" "${install_dir}/${BINARY_NAME}"

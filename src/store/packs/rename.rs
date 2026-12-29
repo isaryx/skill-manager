@@ -6,10 +6,10 @@ use crate::db::rebuild_from_store;
 use crate::error::SkmError;
 use crate::progress;
 use crate::store::packs::registry::{
-    delete_pack_registry, pack_name_in_use, read_pack, write_pack,
+    collect_pack_skill_ids, delete_pack_registry, pack_name_in_use, read_pack, write_pack,
 };
 use crate::store::profiles::rename_pack_prefix_in_profiles;
-use crate::store::remote::link::collect_repo_library_links;
+use crate::store::skills::{read_disabled_ids, write_disabled_ids};
 use crate::store::{remove_skill_meta, write_meta, StorePaths};
 use crate::util::validate_store_entry_name;
 
@@ -19,6 +19,7 @@ pub fn rename_pack(
     new_name: &str,
 ) -> Result<Vec<String>, SkmError> {
     store.ensure_initialized()?;
+    validate_store_entry_name(old_name)?;
     validate_store_entry_name(new_name)?;
 
     if old_name == new_name {
@@ -32,7 +33,9 @@ pub fn rename_pack(
         )));
     }
 
-    let skill_ids = collect_repo_library_links(store, old_name)?;
+    let skill_ids = collect_pack_skill_ids(store, &reg)?;
+    let old_root = store.skill_dir(old_name);
+    let new_root = store.skill_dir(new_name);
     match reg.kind {
         PackKind::Remote => {
             rename_remote_library(store, old_name, new_name, &skill_ids, new_name)?;
@@ -42,15 +45,38 @@ pub fn rename_pack(
         }
     }
 
-    move_bundle_meta(store, old_name, new_name, new_name)?;
+    let finish = (|| -> Result<Vec<String>, SkmError> {
+        move_bundle_meta(store, old_name, new_name, new_name)?;
 
-    let mut updated = reg;
-    updated.name = new_name.to_string();
-    write_pack(store, &updated)?;
-    delete_pack_registry(store, old_name)?;
+        let mut updated = reg;
+        updated.name = new_name.to_string();
+        updated.updated_at = jiff::Timestamp::now().to_string();
+        write_pack(store, &updated)?;
+        delete_pack_registry(store, old_name)?;
 
-    let profiles = rename_pack_prefix_in_profiles(store, old_name, new_name)?;
-    rebuild_from_store(store)?;
+        let disabled = read_disabled_ids(store)?;
+        let mut remapped_disabled: Vec<String> = disabled
+            .into_iter()
+            .map(|id| remap_skill_id(old_name, new_name, &id))
+            .collect();
+        remapped_disabled.sort();
+        remapped_disabled.dedup();
+        write_disabled_ids(store, &remapped_disabled)?;
+
+        let profiles = rename_pack_prefix_in_profiles(store, old_name, new_name)?;
+        rebuild_from_store(store)?;
+        Ok(profiles)
+    })();
+
+    let profiles = match finish {
+        Ok(profiles) => profiles,
+        Err(err) => {
+            if new_root.is_dir() && !old_root.exists() {
+                let _ = fs::rename(&new_root, &old_root);
+            }
+            return Err(err);
+        }
+    };
 
     progress::step(format!(
         "renamed pack `{old_name}` → `{new_name}` ({} skill(s))",
@@ -168,7 +194,12 @@ fn move_skill_meta(
     Ok(())
 }
 
-fn move_bundle_meta(store: &StorePaths, old_name: &str, new_name: &str, new_alias: &str) -> Result<(), SkmError> {
+fn move_bundle_meta(
+    store: &StorePaths,
+    old_name: &str,
+    new_name: &str,
+    new_alias: &str,
+) -> Result<(), SkmError> {
     let old_path = store.meta_file(old_name);
     if !old_path.is_file() {
         return Ok(());
@@ -244,5 +275,8 @@ mod tests {
         assert!(!store.skill_dir("old").exists());
         assert!(pack_registry_file(&store, "new").is_file());
         assert!(!pack_registry_file(&store, "old").exists());
+        let renamed = crate::store::packs::registry::read_pack(&store, "new").unwrap();
+        assert_eq!(renamed.name, "new");
+        assert_ne!(renamed.updated_at, "2026-01-01T00:00:00Z");
     }
 }

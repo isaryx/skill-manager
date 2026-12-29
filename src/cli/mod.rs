@@ -449,7 +449,7 @@ pub enum SkillAction {
         after_help = "Supports --json for CI. Exit 0 when valid, 1 when invalid."
     )]
     Validate {
-        /// Skill directory or SKILL.md file
+        /// Skill directory, SKILL.md file, or store skill ID
         path: PathBuf,
     },
 }

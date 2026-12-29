@@ -16,7 +16,8 @@ fn add_requires_init() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("demo").to_str().unwrap(),
             "--copy",
         ])
@@ -47,7 +48,8 @@ fn scan_rebuilds_index_from_disk() {
     init_project(home.path(), store.path());
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("demo").to_str().unwrap(),
             "--copy",
         ])
@@ -77,7 +79,12 @@ fn add_rejects_non_skill_dir() {
     init_project(home.path(), store.path());
 
     with_env(home.path(), store.path())
-        .args(["pack", "import", src.path().join("bad").to_str().unwrap(), "--copy"])
+        .args([
+            "pack",
+            "import",
+            src.path().join("bad").to_str().unwrap(),
+            "--copy",
+        ])
         .assert()
         .failure()
         .stderr(predicate::str::contains("SKILL.md"));
@@ -93,7 +100,8 @@ fn add_copy_leaves_source() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("demo").to_str().unwrap(),
             "--copy",
         ])
@@ -114,7 +122,8 @@ fn add_move_removes_source() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("demo").to_str().unwrap(),
             "--move",
         ])
@@ -135,7 +144,8 @@ fn skill_setup_requires_tty() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -160,7 +170,12 @@ fn disabled_skills_hidden_from_ls() {
 
     for name in ["docx", "git"] {
         with_env(home.path(), store.path())
-            .args(["pack", "import", src.path().join(name).to_str().unwrap(), "--copy"])
+            .args([
+                "pack",
+                "import",
+                src.path().join(name).to_str().unwrap(),
+                "--copy",
+            ])
             .assert()
             .success();
     }
@@ -186,7 +201,12 @@ fn disabled_skill_in_profile_unwires_on_sync() {
 
     for name in ["docx", "git"] {
         with_env(home.path(), store.path())
-            .args(["pack", "import", src.path().join(name).to_str().unwrap(), "--copy"])
+            .args([
+                "pack",
+                "import",
+                src.path().join(name).to_str().unwrap(),
+                "--copy",
+            ])
             .assert()
             .success();
     }
@@ -229,7 +249,8 @@ fn ls_lists_pool_skills() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -253,7 +274,8 @@ fn index_rebuild_after_delete() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -273,6 +295,7 @@ fn index_rebuild_after_delete() {
     assert!(home.path().join(".claude/skills/docx").is_symlink());
 }
 
+#[cfg(unix)]
 #[test]
 fn add_rejects_symlink_in_skill_tree() {
     let home = TempDir::new().unwrap();
@@ -281,16 +304,13 @@ fn add_rejects_symlink_in_skill_tree() {
     write_skill(src.path(), "evil");
     init_project(home.path(), store.path());
 
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(src.path().join("outside"), src.path().join("evil/link"))
-            .unwrap();
-        fs::create_dir_all(src.path().join("outside")).unwrap();
-    }
+    std::os::unix::fs::symlink(src.path().join("outside"), src.path().join("evil/link")).unwrap();
+    fs::create_dir_all(src.path().join("outside")).unwrap();
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("evil").to_str().unwrap(),
             "--copy",
         ])
@@ -361,7 +381,8 @@ fn add_bundle_accepts_pack_for_store_name() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             bundle.to_str().unwrap(),
             "--copy",
             "--pack",
@@ -385,7 +406,8 @@ fn ls_skill_flag_lists_enabled_skills() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -410,7 +432,8 @@ fn ls_lists_skills_and_profiles() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -453,7 +476,8 @@ fn skill_rm_removes_skill_with_force() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -500,7 +524,8 @@ fn skill_rm_refuses_without_force_non_tty() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -528,7 +553,8 @@ fn skill_rm_removes_from_active_profile() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -567,14 +593,20 @@ fn skill_rm_allowed_when_not_in_active_profile() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
         .assert()
         .success();
     with_env(home.path(), store.path())
-        .args(["pack", "import", src.path().join("git").to_str().unwrap(), "--copy"])
+        .args([
+            "pack",
+            "import",
+            src.path().join("git").to_str().unwrap(),
+            "--copy",
+        ])
         .assert()
         .success();
     write_profile(store.path(), "work", &["docx"]);
@@ -603,7 +635,8 @@ fn ls_json_lists_skills_and_profiles() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -630,18 +663,34 @@ fn skill_ls_json_matches_ls_skill_json() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
         .assert()
         .success();
 
-    with_env(home.path(), store.path())
-        .args(["skill", "ls", "--json"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("{\"skills\":[\"docx\"]}"));
+    let skill_ls: serde_json::Value = serde_json::from_slice(
+        &with_env(home.path(), store.path())
+            .args(["skill", "ls", "--json"])
+            .assert()
+            .success()
+            .get_output()
+            .stdout,
+    )
+    .unwrap();
+    let ls_skill: serde_json::Value = serde_json::from_slice(
+        &with_env(home.path(), store.path())
+            .args(["ls", "--skill", "--json"])
+            .assert()
+            .success()
+            .get_output()
+            .stdout,
+    )
+    .unwrap();
+    assert_eq!(skill_ls, ls_skill);
+    assert_eq!(skill_ls["skills"], serde_json::json!(["docx"]));
 }
 
 #[test]
@@ -678,7 +727,8 @@ fn skill_rm_dry_run_leaves_store_intact() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -703,7 +753,8 @@ fn sync_unwires_when_all_profile_skills_are_disabled() {
     init_project(home.path(), store.path());
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("docx").to_str().unwrap(),
             "--copy",
         ])
@@ -734,7 +785,8 @@ fn import_rejects_reserved_as_name() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("demo").to_str().unwrap(),
             "--copy",
             "--as",
@@ -755,7 +807,8 @@ fn import_rejects_invalid_as_name() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("demo").to_str().unwrap(),
             "--copy",
             "--as",
@@ -776,7 +829,8 @@ fn import_rejects_existing_destination() {
 
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("demo").to_str().unwrap(),
             "--copy",
         ])
@@ -784,7 +838,8 @@ fn import_rejects_existing_destination() {
         .success();
     with_env(home.path(), store.path())
         .args([
-            "pack", "import",
+            "pack",
+            "import",
             src.path().join("demo").to_str().unwrap(),
             "--copy",
         ])
@@ -804,8 +859,5 @@ fn skill_ls_rejects_malformed_disabled_file() {
         .args(["skill", "ls"])
         .assert()
         .failure()
-        .stderr(
-            predicate::str::contains("invalid disabled skills file")
-                .or(predicate::str::contains("invalid skill store")),
-        );
+        .stderr(predicate::str::contains("invalid disabled skills file"));
 }

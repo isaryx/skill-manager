@@ -11,12 +11,31 @@ pub fn resolve_url(ref_str: &str) -> Result<String, SkmError> {
         return Err(SkmError::Usage("repository ref cannot be empty".into()));
     }
 
-    if trimmed.starts_with("https://")
-        || trimmed.starts_with("http://")
-        || trimmed.starts_with("git@")
-        || trimmed.starts_with("ssh://")
-        || trimmed.starts_with("file://")
+    if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(SkmError::Usage(
+            "repository ref must not contain whitespace or control characters".into(),
+        ));
+    }
+
+    if let Some(scheme_rest) = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .or_else(|| trimmed.strip_prefix("ssh://"))
     {
+        validate_url_authority(scheme_rest, trimmed)?;
+        return Ok(trimmed.to_string());
+    }
+    if let Some(rest) = trimmed.strip_prefix("git@") {
+        let host = rest.split([':', '/']).next().unwrap_or("");
+        if host.is_empty() || host.starts_with('-') {
+            return Err(SkmError::Usage(format!(
+                "invalid repository host in `{}`",
+                redact_url_userinfo(trimmed)
+            )));
+        }
+        return Ok(trimmed.to_string());
+    }
+    if trimmed.starts_with("file://") {
         return Ok(trimmed.to_string());
     }
 
@@ -34,6 +53,36 @@ pub fn resolve_url(ref_str: &str) -> Result<String, SkmError> {
     Err(SkmError::Usage(format!(
         "invalid repository ref `{trimmed}`; use owner/repo (GitHub), a git URL, or an absolute path"
     )))
+}
+
+fn validate_url_authority(after_scheme: &str, full_url: &str) -> Result<(), SkmError> {
+    let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
+    let host_port = authority
+        .rsplit_once('@')
+        .map(|(_, h)| h)
+        .unwrap_or(authority);
+    if host_port.is_empty() || host_port.starts_with('-') {
+        return Err(SkmError::Usage(format!(
+            "invalid repository URL `{}`",
+            redact_url_userinfo(full_url)
+        )));
+    }
+    Ok(())
+}
+
+/// Remove embedded `userinfo@` credentials from HTTP/HTTPS/SSH URLs for storage and display.
+pub fn redact_url_userinfo(url: &str) -> String {
+    for scheme in ["https://", "http://", "ssh://"] {
+        if let Some(rest) = url.strip_prefix(scheme) {
+            let split_at = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+            let (authority, tail) = rest.split_at(split_at);
+            if let Some((_, host_port)) = authority.rsplit_once('@') {
+                return format!("{scheme}{host_port}{tail}");
+            }
+            return url.to_string();
+        }
+    }
+    url.to_string()
 }
 
 /// Strip `github:` prefix from an import path (`github:owner/repo` → `owner/repo`).
@@ -61,23 +110,59 @@ pub fn checkout_relative_from_url(url: &str) -> Result<String, SkmError> {
         let base = std::path::Path::new(rest)
             .file_name()
             .and_then(|s| s.to_str())
-            .filter(|s| !s.is_empty())
+            .filter(|s| !s.is_empty() && *s != "." && *s != "..")
             .unwrap_or("checkout");
-        return Ok(format!("{CHECKOUT_REL_PREFIX}_local/{base}"));
+        let slug = short_url_hash(rest);
+        let safe_base = sanitize_slug_segment(base);
+        return Ok(format!("{CHECKOUT_REL_PREFIX}_local/{safe_base}-{slug}"));
     }
 
-    let slug = normalized
-        .trim_start_matches("https://")
-        .trim_start_matches("http://")
-        .trim_start_matches("git@")
-        .trim_start_matches("ssh://")
-        .replace(['/', ':'], "-");
+    let without_scheme = normalized
+        .strip_prefix("https://")
+        .or_else(|| normalized.strip_prefix("http://"))
+        .or_else(|| normalized.strip_prefix("ssh://"))
+        .or_else(|| normalized.strip_prefix("git@"))
+        .unwrap_or(&normalized);
+    let authority_end = without_scheme
+        .find(['/', '?'])
+        .unwrap_or(without_scheme.len());
+    let (authority, path_tail) = without_scheme.split_at(authority_end);
+    let clean_authority = authority
+        .rsplit_once('@')
+        .map(|(_, host)| host)
+        .unwrap_or(authority);
+    let clean = format!("{clean_authority}{path_tail}");
+    let slug = sanitize_slug_segment(&clean.replace(['/', ':'], "-"));
     if slug.is_empty() {
         return Err(SkmError::Usage(
             "cannot derive checkout path from URL; pass a GitHub owner/repo ref".into(),
         ));
     }
-    Ok(format!("{CHECKOUT_REL_PREFIX}_/{slug}"))
+    let hash = short_url_hash(&canonical_repo_key(url));
+    Ok(format!("{CHECKOUT_REL_PREFIX}_/{slug}-{hash}"))
+}
+
+fn short_url_hash(input: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(input.as_bytes());
+    digest[..4].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn sanitize_slug_segment(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for c in input.chars() {
+        if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+            out.push(c);
+        } else {
+            out.push('-');
+        }
+    }
+    let trimmed = out.trim_matches(['-', '.']);
+    if trimmed.is_empty() {
+        "checkout".to_string()
+    } else {
+        trimmed.to_string()
+    }
 }
 
 /// Suggest a disambiguated library alias when the basename is taken.
@@ -93,7 +178,11 @@ pub fn suggest_alias(url: &str, basename: &str) -> String {
 pub fn name_from_url(ref_str: &str) -> Result<String, SkmError> {
     let trimmed = ref_str.trim();
     if is_owner_repo(trimmed) {
-        return Ok(trimmed.rsplit('/').next().unwrap_or(trimmed).to_string());
+        return Ok(trimmed
+            .rsplit('/')
+            .next()
+            .unwrap_or(trimmed)
+            .to_ascii_lowercase());
     }
 
     let url = if trimmed.starts_with('/') {
@@ -112,18 +201,27 @@ pub fn name_from_url(ref_str: &str) -> Result<String, SkmError> {
     };
 
     let segment = url.trim_end_matches('/').rsplit('/').next().unwrap_or(&url);
-    let name = segment.trim_end_matches(".git");
+    let name = strip_git_suffix(segment);
     if name.is_empty() {
         return Err(SkmError::Usage(
             "cannot derive repository name from URL; pass --name".into(),
         ));
     }
-    Ok(name.to_string())
+    Ok(name.to_ascii_lowercase())
+}
+
+fn strip_git_suffix(s: &str) -> &str {
+    if s.len() >= 4 && s[s.len() - 4..].eq_ignore_ascii_case(".git") {
+        &s[..s.len() - 4]
+    } else {
+        s
+    }
 }
 
 /// Normalize a URL for duplicate detection (lowercase host, strip `.git` suffix).
 pub fn normalize_url(url: &str) -> String {
-    let without_git = url.trim_end_matches('/').trim_end_matches(".git");
+    let trimmed = url.trim_end_matches('/');
+    let without_git = strip_git_suffix(trimmed);
 
     if let Some(rest) = without_git.strip_prefix("https://") {
         return format!("https://{}", rest.to_lowercase());
@@ -144,22 +242,35 @@ pub fn normalize_url(url: &str) -> String {
     without_git.to_lowercase()
 }
 
+/// Canonical duplicate-detection key (treats GitHub HTTPS and SSH URLs as the same repo).
+pub fn canonical_repo_key(url: &str) -> String {
+    if let Some(owner_repo) = github_owner_repo(url) {
+        return format!("github:{owner_repo}");
+    }
+    normalize_url(url)
+}
+
 /// Extract `owner/repo` from a GitHub HTTPS or `git@` URL, if present.
 pub fn github_owner_repo(url: &str) -> Option<String> {
     let normalized = normalize_url(url);
-    if let Some(rest) = normalized.strip_prefix("https://github.com/") {
-        let parts: Vec<&str> = rest.split('/').collect();
-        if parts.len() >= 2 && !parts[0].is_empty() && !parts[1].is_empty() {
-            return Some(format!("{}/{}", parts[0], parts[1]));
-        }
-    }
-    if let Some(rest) = normalized.strip_prefix("git@github.com:") {
-        let parts: Vec<&str> = rest.split('/').collect();
-        if parts.len() >= 2 && !parts[0].is_empty() && !parts[1].is_empty() {
-            return Some(format!("{}/{}", parts[0], parts[1]));
-        }
+    let rest = normalized
+        .strip_prefix("https://github.com/")
+        .or_else(|| normalized.strip_prefix("git@github.com:"))?;
+    let parts: Vec<&str> = rest.split('/').collect();
+    if parts.len() == 2 && is_valid_github_segment(parts[0]) && is_valid_github_segment(parts[1]) {
+        return Some(format!("{}/{}", parts[0], parts[1]));
     }
     None
+}
+
+fn is_valid_github_segment(seg: &str) -> bool {
+    !seg.is_empty()
+        && seg != "."
+        && seg != ".."
+        && !seg.starts_with('-')
+        && seg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
 }
 
 fn is_owner_repo(s: &str) -> bool {
@@ -167,7 +278,10 @@ fn is_owner_repo(s: &str) -> bool {
         return false;
     }
     let parts: Vec<&str> = s.split('/').collect();
-    parts.len() == 2 && !parts[0].is_empty() && !parts[1].is_empty() && !parts[0].contains('.')
+    parts.len() == 2
+        && is_valid_github_segment(parts[0])
+        && is_valid_github_segment(parts[1])
+        && !parts[0].contains('.')
 }
 
 /// Whether `owner/repo` is valid GitHub shorthand (used by browse and URL resolution).
@@ -215,8 +329,10 @@ mod tests {
     #[test]
     fn checkout_relative_from_github_url() {
         assert_eq!(
-            checkout_relative_from_url("https://github.com/jakubkrehel/make-interfaces-feel-better.git")
-                .unwrap(),
+            checkout_relative_from_url(
+                "https://github.com/jakubkrehel/make-interfaces-feel-better.git"
+            )
+            .unwrap(),
             "remotes/jakubkrehel/make-interfaces-feel-better"
         );
     }
@@ -270,5 +386,81 @@ mod tests {
     fn gitlab_https_url_passes_through() {
         let url = "https://gitlab.com/group/my-repo.git";
         assert_eq!(resolve_url(url).unwrap(), url);
+    }
+
+    #[test]
+    fn github_owner_repo_rejects_traversal_and_invalid_segments() {
+        assert!(github_owner_repo("https://github.com/../profiles").is_none());
+        assert!(github_owner_repo("https://github.com/owner/..").is_none());
+        assert!(github_owner_repo("https://github.com/-bad/repo").is_none());
+        assert!(github_owner_repo("https://github.com/owner/repo?x=1").is_none());
+    }
+
+    #[test]
+    fn name_from_url_lowercases_and_strips_uppercase_git_suffix() {
+        assert_eq!(name_from_url("Owner/MyRepo").unwrap(), "myrepo");
+        assert_eq!(
+            name_from_url("https://github.com/O/MyRepo.GIT").unwrap(),
+            "myrepo"
+        );
+    }
+
+    #[test]
+    fn file_urls_with_same_basename_do_not_collide() {
+        let a = checkout_relative_from_url("file:///tmp/skills").unwrap();
+        let b = checkout_relative_from_url("file:///var/skills").unwrap();
+        assert_ne!(a, b);
+        assert!(a.starts_with("remotes/_local/skills-"));
+    }
+
+    #[test]
+    fn checkout_slug_strips_userinfo_credentials() {
+        let rel = checkout_relative_from_url("https://user:secret-token@gitlab.com/group/repo.git")
+            .unwrap();
+        assert!(!rel.contains("secret-token"));
+        assert!(!rel.contains("user"));
+    }
+
+    #[test]
+    fn canonical_repo_key_matches_github_https_and_ssh() {
+        assert_eq!(
+            canonical_repo_key("https://github.com/Owner/Repo.GIT"),
+            canonical_repo_key("git@github.com:owner/repo.git")
+        );
+    }
+
+    #[test]
+    fn non_github_urls_do_not_collide_on_checkout_slug() {
+        let a = checkout_relative_from_url("https://gitlab.example/a/b.git").unwrap();
+        let b = checkout_relative_from_url("https://gitlab.example/a-b.git").unwrap();
+        let c = checkout_relative_from_url("ssh://gitlab.example/a/b.git").unwrap();
+        assert_ne!(a, b);
+        assert_ne!(a, c);
+        assert_ne!(b, c);
+    }
+
+    #[test]
+    fn redact_url_userinfo_strips_credentials() {
+        assert_eq!(
+            redact_url_userinfo("https://user:secret@gitlab.com/group/repo.git"),
+            "https://gitlab.com/group/repo.git"
+        );
+        assert_eq!(
+            redact_url_userinfo("https://gitlab.com/group/x@y/repo.git"),
+            "https://gitlab.com/group/x@y/repo.git"
+        );
+    }
+
+    #[test]
+    fn github_owner_repo_rejects_extra_path_segments() {
+        assert!(github_owner_repo("https://github.com/owner/repo/tree/main").is_none());
+    }
+
+    #[test]
+    fn resolve_url_rejects_whitespace_control_and_dash_host() {
+        assert!(resolve_url("https://-bad/repo.git").is_err());
+        assert!(resolve_url("ssh://-oProxyCommand=x/repo").is_err());
+        assert!(resolve_url("https://example.com/a\nb.git").is_err());
+        assert!(resolve_url("git@-bad:owner/repo.git").is_err());
     }
 }

@@ -119,13 +119,15 @@ fn read_frontmatter_name(skill_dir: &Path) -> Option<String> {
 }
 
 fn resolve_skill_root(path: &Path) -> PathBuf {
-    if path.file_name().and_then(|name| name.to_str()) == Some("SKILL.md") {
-        path.parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| path.to_path_buf())
+    let dir = if path.file_name().and_then(|name| name.to_str()) == Some("SKILL.md") {
+        match path.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+            _ => PathBuf::from("."),
+        }
     } else {
         path.to_path_buf()
-    }
+    };
+    dir.canonicalize().unwrap_or(dir)
 }
 
 fn spec_issues(skill_dir: &Path, expected_name: Option<&str>) -> Vec<String> {
@@ -145,23 +147,41 @@ fn spec_issues(skill_dir: &Path, expected_name: Option<&str>) -> Vec<String> {
 }
 
 fn parse_skill_md(path: &Path) -> Result<SkillFrontmatter, String> {
-    let content =
+    let raw =
         fs::read_to_string(path).map_err(|err| format!("reading {}: {}", path.display(), err))?;
-
-    if !content.starts_with("---\n") {
+    let content = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
+    let mut lines = content.split('\n');
+    let Some(first) = lines.next() else {
+        return Err(format!(
+            "{}: missing YAML frontmatter (must start with ---)",
+            path.display()
+        ));
+    };
+    if first.trim_end_matches('\r') != "---" {
         return Err(format!(
             "{}: missing YAML frontmatter (must start with ---)",
             path.display()
         ));
     }
 
-    let rest = &content[4..];
-    let end = rest
-        .find("\n---")
-        .ok_or_else(|| format!("{}: missing closing --- for frontmatter", path.display()))?;
-    let yaml = &rest[..end];
+    let mut yaml_lines = Vec::new();
+    let mut found_end = false;
+    for line in lines {
+        if line.trim_end_matches(['\r', ' ', '\t']) == "---" {
+            found_end = true;
+            break;
+        }
+        yaml_lines.push(line.trim_end_matches('\r'));
+    }
+    if !found_end {
+        return Err(format!(
+            "{}: missing closing --- for frontmatter",
+            path.display()
+        ));
+    }
+    let yaml = yaml_lines.join("\n");
 
-    serde_yaml::from_str(yaml)
+    serde_saphyr::from_str(&yaml)
         .map_err(|err| format!("{}: invalid frontmatter YAML: {}", path.display(), err))
 }
 
@@ -178,20 +198,22 @@ fn validate_frontmatter(frontmatter: &SkillFrontmatter, expected_name: &str) -> 
     let mut issues = Vec::new();
 
     match frontmatter.name.as_deref() {
-        None | Some("") => issues.push("name: required field is missing".to_string()),
+        None => issues.push("name: required field is missing".to_string()),
+        Some(name) if name.trim().is_empty() => {
+            issues.push("name: required field is missing".to_string())
+        }
         Some(name) => {
             if name != expected_name {
                 issues.push(format!(
                     "name: \"{name}\" does not match directory name \"{expected_name}\""
                 ));
             }
-            if name.len() > MAX_NAME_LEN {
+            if name.chars().count() > MAX_NAME_LEN {
                 issues.push("name: exceeds 64 characters".to_string());
             }
             if name.contains("--") {
                 issues.push("name: must not contain consecutive hyphens".to_string());
-            }
-            if !is_valid_spec_name(name) {
+            } else if !is_valid_spec_name(name) {
                 issues.push(format!(
                     "name: \"{name}\" must be lowercase letters, numbers, and single hyphens"
                 ));
@@ -200,17 +222,20 @@ fn validate_frontmatter(frontmatter: &SkillFrontmatter, expected_name: &str) -> 
     }
 
     match frontmatter.description.as_deref() {
-        None | Some("") => issues.push("description: required field is missing".to_string()),
-        Some(description) if description.len() > MAX_DESCRIPTION_LEN => {
+        None => issues.push("description: required field is missing".to_string()),
+        Some(description) if description.trim().is_empty() => {
+            issues.push("description: required field is missing".to_string())
+        }
+        Some(description) if description.chars().count() > MAX_DESCRIPTION_LEN => {
             issues.push("description: exceeds 1024 characters".to_string());
         }
         _ => {}
     }
 
     if let Some(compatibility) = frontmatter.compatibility.as_deref() {
-        if compatibility.is_empty() {
+        if compatibility.trim().is_empty() {
             issues.push("compatibility: must not be empty when present".to_string());
-        } else if compatibility.len() > MAX_COMPATIBILITY_LEN {
+        } else if compatibility.chars().count() > MAX_COMPATIBILITY_LEN {
             issues.push("compatibility: exceeds 500 characters".to_string());
         }
     }
@@ -218,11 +243,11 @@ fn validate_frontmatter(frontmatter: &SkillFrontmatter, expected_name: &str) -> 
     issues
 }
 
-/// `^[a-z][a-z0-9]*(-[a-z0-9]+)*$` from the Agent Skills / myskills validators.
+/// `^[a-z0-9][a-z0-9]*(-[a-z0-9]+)*$` (allows digit-leading names like `2fa`).
 fn is_valid_spec_name(name: &str) -> bool {
     let mut chars = name.chars();
     match chars.next() {
-        Some(ch) if ch.is_ascii_lowercase() => {}
+        Some(ch) if ch.is_ascii_lowercase() || ch.is_ascii_digit() => {}
         _ => return false,
     }
 
@@ -368,5 +393,42 @@ mod tests {
         );
 
         assert!(check_skill_specs_for_import(&[skill], false, Some("renamed")).is_ok());
+    }
+
+    #[test]
+    fn parses_crlf_and_bom_frontmatter_and_digit_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let skill = dir.path().join("2fa-helper");
+        write_skill_md(
+            &skill,
+            "\u{feff}---\r\nname: 2fa-helper\r\ndescription: Helps with 2FA codes.\r\n---\r\n# 2fa\r\n",
+        );
+
+        let report = validate_skill_spec(&skill);
+        assert!(report.valid, "issues: {:?}", report.issues);
+    }
+
+    #[test]
+    fn counts_unicode_chars_not_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let skill = dir.path().join("demo");
+        let desc = "é".repeat(600); // 1200 UTF-8 bytes, 600 chars (< 1024)
+        write_skill_md(
+            &skill,
+            &format!("---\nname: demo\ndescription: {desc}\n---\n"),
+        );
+
+        let report = validate_skill_spec(&skill);
+        assert!(report.valid, "issues: {:?}", report.issues);
+    }
+
+    #[test]
+    fn rejects_whitespace_only_description() {
+        let dir = tempfile::tempdir().unwrap();
+        let skill = dir.path().join("demo");
+        write_skill_md(&skill, "---\nname: demo\ndescription: \"   \"\n---\n");
+
+        let report = validate_skill_spec(&skill);
+        assert!(!report.valid);
     }
 }

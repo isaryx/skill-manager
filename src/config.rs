@@ -119,21 +119,19 @@ impl PackRegistration {
     }
 
     pub fn remote_url(&self) -> Result<&str, SkmError> {
-        self.url.as_deref().ok_or_else(|| {
-            SkmError::InvalidStore {
-                path: PathBuf::from(format!(".skm/packs/{}.toml", self.name)),
-                message: "remote pack missing url".into(),
-            }
+        self.url.as_deref().ok_or_else(|| SkmError::InvalidStore {
+            path: PathBuf::from(format!(".skm/packs/{}.toml", self.name)),
+            message: "remote pack missing url".into(),
         })
     }
 
     pub fn checkout_rel(&self) -> Result<&str, SkmError> {
-        self.checkout.as_deref().ok_or_else(|| {
-            SkmError::InvalidStore {
+        self.checkout
+            .as_deref()
+            .ok_or_else(|| SkmError::InvalidStore {
                 path: PathBuf::from(format!(".skm/packs/{}.toml", self.name)),
                 message: "remote pack missing checkout".into(),
-            }
-        })
+            })
     }
 
     pub fn validate(&self, path: &Path) -> Result<(), SkmError> {
@@ -153,7 +151,12 @@ impl PackRegistration {
                 if self.url.as_ref().is_none_or(|url| url.is_empty()) {
                     return Err(Self::invalid(path, "remote pack missing url"));
                 }
-                if self.checkout.as_ref().is_none_or(|checkout| checkout.is_empty()) {
+                if let Some(checkout) = self.checkout.as_deref() {
+                    if checkout.is_empty() {
+                        return Err(Self::invalid(path, "remote pack missing checkout"));
+                    }
+                    crate::store::remote::paths::validate_checkout_rel(checkout, path)?;
+                } else {
                     return Err(Self::invalid(path, "remote pack missing checkout"));
                 }
             }
@@ -297,66 +300,46 @@ pub fn home_dir() -> Result<PathBuf, SkmError> {
         .ok_or(SkmError::HomeNotFound)
 }
 
+pub fn expand_tilde(path: &Path) -> PathBuf {
+    if let Ok(home) = home_dir() {
+        if path == Path::new("~") {
+            return home;
+        }
+        if let Ok(rest) = path.strip_prefix("~") {
+            return home.join(rest);
+        }
+    }
+    path.to_path_buf()
+}
+
 pub fn default_store_root() -> Result<PathBuf, SkmError> {
     Ok(home_dir()?.join(".skill-store"))
 }
 
 pub fn resolve_store_root(cli_store: Option<&Path>) -> Result<PathBuf, SkmError> {
     if let Some(s) = cli_store {
-        return Ok(s.to_path_buf());
+        return Ok(expand_tilde(s));
     }
     if let Ok(env) = std::env::var("SKM_STORE") {
         if !env.is_empty() {
-            return Ok(PathBuf::from(env));
+            return Ok(expand_tilde(Path::new(&env)));
         }
     }
     if let Some(config) = try_read_app_config() {
-        return Ok(app_store_path(&config));
+        return Ok(expand_tilde(&app_store_path(&config)));
     }
     default_store_root()
 }
 
 #[cfg(test)]
 mod tests {
-    #![allow(unsafe_code)]
-
     use super::*;
-    use std::sync::Mutex;
+    use crate::test_support::{lock_env, EnvGuard};
     use tempfile::TempDir;
-
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
-
-    struct EnvGuard {
-        key: &'static str,
-        previous: Option<String>,
-    }
-
-    impl EnvGuard {
-        fn set(key: &'static str, value: &str) -> Self {
-            let previous = std::env::var(key).ok();
-            unsafe { std::env::set_var(key, value) };
-            Self { key, previous }
-        }
-
-        fn remove(key: &'static str) -> Self {
-            let previous = std::env::var(key).ok();
-            unsafe { std::env::remove_var(key) };
-            Self { key, previous }
-        }
-    }
-
-    impl Drop for EnvGuard {
-        fn drop(&mut self) {
-            match &self.previous {
-                Some(value) => unsafe { std::env::set_var(self.key, value) },
-                None => unsafe { std::env::remove_var(self.key) },
-            }
-        }
-    }
 
     #[test]
     fn cli_store_beats_env() {
-        let _lock = ENV_LOCK.lock().unwrap();
+        let _lock = lock_env();
         let _env = EnvGuard::set("SKM_STORE", "/from-env");
         let cli = PathBuf::from("/from-cli");
         assert_eq!(resolve_store_root(Some(&cli)).unwrap(), cli);
@@ -364,7 +347,7 @@ mod tests {
 
     #[test]
     fn env_beats_app_config() {
-        let _lock = ENV_LOCK.lock().unwrap();
+        let _lock = lock_env();
         let tmp = TempDir::new().unwrap();
         let _xdg = EnvGuard::set(
             "XDG_CONFIG_HOME",
@@ -380,7 +363,7 @@ mod tests {
 
     #[test]
     fn app_config_used_when_env_unset() {
-        let _lock = ENV_LOCK.lock().unwrap();
+        let _lock = lock_env();
         let tmp = TempDir::new().unwrap();
         let store = tmp.path().join("from-config");
         let _xdg = EnvGuard::set(
@@ -394,7 +377,7 @@ mod tests {
 
     #[test]
     fn empty_skm_store_falls_through() {
-        let _lock = ENV_LOCK.lock().unwrap();
+        let _lock = lock_env();
         let tmp = TempDir::new().unwrap();
         let store = tmp.path().join("from-config");
         let _xdg = EnvGuard::set(
@@ -478,5 +461,45 @@ mod tests {
         assert!(toml::to_string(&disabled)
             .unwrap()
             .contains("ignore_links = false"));
+    }
+
+    #[test]
+    fn pack_registration_rejects_checkout_traversal() {
+        let reg = PackRegistration {
+            version: PACK_VERSION,
+            name: "evil".into(),
+            kind: PackKind::Remote,
+            updated_at: "2026-01-01T00:00:00Z".into(),
+            url: Some("https://github.com/o/r.git".into()),
+            source_path: None,
+            checkout: Some("../../../tmp/evil".into()),
+            commit: None,
+            skills_root: None,
+            cloned_at: None,
+            last_pull_error: None,
+            pin: None,
+            transfer: None,
+            imported_at: None,
+        };
+        assert!(reg.validate(Path::new("evil.toml")).is_err());
+
+        let mut abs = reg.clone();
+        abs.checkout = Some("/tmp/evil".into());
+        assert!(abs.validate(Path::new("evil.toml")).is_err());
+
+        let mut ok = reg;
+        ok.checkout = Some("remotes/o/r".into());
+        assert!(ok.validate(Path::new("evil.toml")).is_ok());
+    }
+
+    #[test]
+    fn expand_tilde_expands_home_prefix() {
+        let home = home_dir().unwrap();
+        assert_eq!(expand_tilde(Path::new("~")), home);
+        assert_eq!(expand_tilde(Path::new("~/.skm")), home.join(".skm"));
+        assert_eq!(
+            expand_tilde(Path::new("/abs/path")),
+            PathBuf::from("/abs/path")
+        );
     }
 }

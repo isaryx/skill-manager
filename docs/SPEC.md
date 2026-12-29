@@ -1,6 +1,6 @@
 # Spec: `skm`
 
-**Version:** 0.9.1 · Architecture: [DESIGN.md](DESIGN.md)
+**Version:** 0.9.2 · Architecture: [DESIGN.md](DESIGN.md)
 
 CLI for managing AI agent skills: one library, named profiles, symlink-based installs.
 

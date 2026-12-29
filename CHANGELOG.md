@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.2](https://github.com/isaryx/skill-manager/releases/tag/v0.9.2) - 2026-12-29
+
+### Changed
+
+- **`AGENTS.md` and `docs/DEPLOY.md`** — documented the mandatory PR-first release flow (`branch → PR → wait for PR Checks → merge to master → tag vX.Y.Z`) and trimmed `AGENTS.md` to essential guardrails and external links (~50% smaller).
+
 ## [0.9.1](https://github.com/isaryx/skill-manager/releases/tag/v0.9.1) - 2026-12-29
 
 ### Added

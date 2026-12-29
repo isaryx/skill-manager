@@ -37,7 +37,10 @@
    cargo test --locked
    bash -n scripts/install.sh scripts/check-update.sh scripts/lib/github-release.sh
    ```
-5. **Open a PR targeting `master` and wait for `PR Checks` to pass** (`verify (ubuntu-latest)`, `verify (macos-latest)`, `audit`). Do not merge or tag while checks are pending or failing.
+5. **Open a PR targeting `master` and wait for `PR Checks` to pass** (`verify (ubuntu-latest)`, `verify (macos-latest)`, `audit`). Do not merge or tag while checks are pending or failing. Poll at 60-second intervals (macOS runners can queue for several minutes):
+   ```bash
+   gh pr checks <pr-number> --watch --interval 60
+   ```
 6. **Merge the PR into `master`.**
 7. **Tag and push only after merge:**
    ```bash

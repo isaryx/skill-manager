@@ -204,6 +204,8 @@ Every target agent gets its own symlinks, so the same profile can serve several 
 | This README | Install, quick start, everyday workflows |
 | [docs/SPEC.md](docs/SPEC.md) | Commands, agents, remotes, flags, exit codes, message prefixes |
 | [docs/DESIGN.md](docs/DESIGN.md) | Architecture and design decisions |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | Release workflow and downstream channels |
+| [AGENTS.md](AGENTS.md) | Quick reference for coding agents |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
 
 ## Development

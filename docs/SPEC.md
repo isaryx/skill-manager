@@ -97,8 +97,7 @@ Store path: `--store` → `SKM_STORE` → app config → `~/.skill-store`.
 
 | Command | Setup file |
 |---------|------------|
-| Store commands (`pack`, `profile`, `skill`, `ls`, `scan`, `search`, `doctor`) | Not required |
-| Commands that accept `--user` without a project file | `./.skm.toml` if present, else `~/.skm.toml` |
+| Store commands (`pack`, `profile`, `skill`, `ls`, `scan`, `search`, `doctor`) | Not required (`doctor` reads `./.skm.toml` if present, else `~/.skm.toml`; `--user` selects `~/.skm.toml`) |
 | Project commands (see [Command layers](#command-layers)) | Requires `./.skm.toml` (unless `--user`) |
 
 ---
@@ -107,7 +106,7 @@ Store path: `--store` → `SKM_STORE` → app config → `~/.skill-store`.
 
 ### `skm init`
 
-Creates/validates store, writes app config if needed, writes `./.skm.toml` with `placement.agents`. Refuses an existing `./.skm.toml` **before** prompting for agents or touching the store, unless `--force`. The error names `skm use-agents` (change agents) and `skm use-profiles` (activate a profile). `--force` overwrites the file and preserves `[profile].active`.
+Creates/validates store, writes app config if needed, writes `./.skm.toml` with `placement.agents`. Refuses an existing `./.skm.toml` **before** prompting for agents or touching the store, unless `--force`. The error names `skm use-agents` (change agents) and `skm use-profiles` (activate a profile). `--force` overwrites the file and preserves `[profile].active` (if the existing file is corrupt, `--force` overwrites it with defaults).
 
 If any target agent's skills directory already has entries (project-bundled or hand-installed skills), `init` prompts once on a TTY, naming those directories, to continue. Off-TTY, pass `--accept-existing-skills` to proceed. `skm` only manages its own symlinks and will not remove foreign entries; names already taken are skipped during sync.
 
@@ -115,7 +114,7 @@ If any target agent's skills directory already has entries (project-bundled or h
 
 Requires `./.skm.toml` in the current directory (does not fall back to `~/.skm.toml`). Unwires store-owned skill links in **every known project agent directory** (not only `placement.agents`), so an empty or stale agent list cannot leave links behind. Then removes the managed git exclude block (user lines in `info/exclude` stay) and deletes `./.skm.toml`. Foreign / project-bundled skills, the skill store, and app config are left alone.
 
-TTY: confirm, default no. Off-TTY: `--force`. `--dry-run` prints the plan and writes nothing. Missing `[profile].active`, or an active name with no matching profile in the store, prints `warning: profile not found` (same wording as the error). Unknown agent names in the file are warned about; their directories are not cleaned because skm cannot resolve them.
+TTY: confirm, default no. Off-TTY: `--force`. `--dry-run` prints the plan and writes nothing. Missing or empty `[profile].active` is silent; an active name that fails validation or has no matching profile in the store prints `warning: profile not found` (same wording as the error). Unknown agent names in the file are warned about; their directories are not cleaned because skm cannot resolve them.
 
 ### `skm pack`
 
@@ -267,7 +266,7 @@ pass it. The `(extends …)` stderr note is suppressed, since the tree already s
 #### Interactive picker
 
 `profile setup`, `profile extend`, `skill setup`, `use-profiles`, `use-agents`, `init` (when `--agent` is omitted), and `pack browse` take over the terminal with a searchable checkbox list, and
-restore the previous screen on exit. All require a TTY (`SKM_STORE`/`--store`, `--agent`, and a
+restore the previous screen on exit. All require a TTY on stdin (`pack browse` also checks stderr; `SKM_STORE`/`--store`, `--agent`, and a
 hand-written profile TOML cover automation). Checked means *in the profile* for `profile setup`,
 *enabled* for `skill setup`.
 
@@ -320,7 +319,9 @@ When on, reconcile maintains a **managed block** in the repo's **local** exclude
 # END skm-managed
 ```
 
-Path: `git rev-parse --git-path info/exclude` (usually `.git/info/exclude`; correct for linked worktrees). Patterns are relative to the worktree root and **anchored** with a leading `/` — an unanchored pattern with no separator in it matches at every depth, so a bare `docx` would also ignore an unrelated `vendor/docx`.
+Linked worktrees use a keyed block (`# BEGIN skm-managed:<name>` / `# END skm-managed:<name>`) so worktrees sharing `$GIT_COMMON_DIR/info/exclude` do not overwrite each other.
+
+Path: `git rev-parse --git-path info/exclude` (usually `.git/info/exclude`; `$GIT_COMMON_DIR/info/exclude` for linked worktrees). Patterns are relative to the worktree root and **anchored** with a leading `/` — an unanchored pattern with no separator in it matches at every depth, so a bare `docx` would also ignore an unrelated `vendor/docx`.
 
 skm does **not** write `<skills-dir>/.gitignore` or the project `.gitignore`. Those stay entirely the user's.
 
@@ -339,7 +340,7 @@ skm does **not** write `<skills-dir>/.gitignore` or the project `.gitignore`. Th
 | Malformed managed block | Not exactly one `BEGIN` … `END` pair (something else edited the file): leave the file byte-for-byte alone, `warning:` naming its **absolute path**, and **continue reconciling**. The links are the command; the exclude is a convenience, and `ignore_links = false` already supports wiring without one |
 | Other clones / teammates | Each machine gets this on its own `sync` / `use-profiles`. Nothing to commit |
 
-**Tests (required).** Integration tests in `tests/exclude.rs` must cover this when it is implemented — including **two independent git projects** that share one store. Exclude is per-repo; a bug that writes into `HOME` or a global gitignore would only show up with more than one project.
+**Tests.** Integration tests in `tests/exclude.rs` cover this behavior — including **two independent git projects** that share one store. Exclude is per-repo; a bug that writes into `HOME` or a global gitignore would only show up with more than one project.
 
 | Test | Assert |
 |------|--------|
@@ -376,7 +377,7 @@ A selection that names the same agents in a different order is treated as unchan
 
 ### `skm skill validate`
 
-Checks `SKILL.md` frontmatter against the Agent Skills spec (same rules as [myskills `validate.Spec`](https://github.com/jverhoeks/myskills/blob/main/internal/validate/validate.go)): required `name` and `description`, `name` matches the directory and `[a-z][a-z0-9]*(-[a-z0-9]+)*`, length limits (`name` ≤ 64, `description` ≤ 1024, `compatibility` ≤ 500 when present). Human output lists each issue; `--json` emits `{ "path", "valid", "issues" }`. Exit 0 when valid, 1 when invalid.
+Checks `SKILL.md` frontmatter against the Agent Skills spec (same rules as [myskills `validate.Spec`](https://github.com/jverhoeks/myskills/blob/main/internal/validate/validate.go)): required `name` and `description`, `name` matches the directory and `[a-z0-9][a-z0-9]*(-[a-z0-9]+)*` (allows digit-leading names like `2fa`), length limits (`name` ≤ 64, `description` ≤ 1024, `compatibility` ≤ 500 when present). Human output lists each issue; `--json` emits `{ "path", "valid", "issues" }`. Exit 0 when valid, 1 when invalid.
 
 `skm pack import` and `skm sync` warn on spec violations by default; pass `--strict` to fail instead.
 
@@ -414,11 +415,14 @@ Read-only health report. Setup selection same as `sync`.
 | `link.extra` | info | Store-owned symlink not in active profiles |
 | `link.conflict` | info | Profile placement blocked by a non-skm entry at that name |
 | `link.tracked` | warn | `ignore_links` on, skills dir in a git worktree, and a store-owned symlink is tracked (`git ls-files`). Message names the path and hints `git rm --cached <path>` — skm never untracks |
+| `remote.checkout_invalid` | error | Registered pack has an invalid or escaping `checkout` path |
 | `remote.checkout_missing` | error | Registered pack has no checkout under `.skm/remotes/` |
 | `remote.pull_failed` | warn | Last pull for a registered pack failed |
 | `remote.library_broken` | warn | Library symlink for a remote pack skill does not resolve |
-| `remote.stale` | warn | Remote pack checkout changed since last recorded `commit` (JSON includes `recorded_commit`, `current_commit`) |
+| `remote.sync_meta_invalid` | warn | Remote skill metadata could not be read or parsed |
 | `remote.sync_meta_missing` | info | Remote pack skill lacks per-skill sync meta (pre-0.5.x store or not yet synced) |
+| `remote.git_error` | warn | Could not inspect git history for a remote skill |
+| `remote.stale` | warn | Remote pack checkout changed since last recorded `commit` (JSON includes `recorded_commit`, `current_commit`) |
 | `remote.no_skills` | info | Registered pack, zero skills discovered in checkout |
 | `config.no_active_profile` | info | No active profiles (skips link checks) |
 
@@ -521,7 +525,7 @@ Register git repos as skill sources ([myskills](https://github.com/jverhoeks/mys
 │   ├── meta/myskills.toml      # bundle provenance (source_type=remote)
 │   ├── meta/myskills/deploy.toml  # per-skill commit + synced_at
 │   └── …
-├── myskills/deploy/  →  ../.skm/remotes/myskills/skills/deploy
+├── myskills/deploy/  →  ../.skm/remotes/<owner>/<repo>/skills/deploy
 └── docx/SKILL.md               # local import (real files)
 ```
 
@@ -540,7 +544,7 @@ First directory under the checkout root with an immediate child containing `SKIL
 
 ### Registry and meta
 
-`.skm/packs/<name>.toml`: `version`, `name`, `kind` (`local` | `remote`), `updated_at`, plus kind-specific fields. Remote packs: `url`, `checkout`, `commit`, `skills_root`, `cloned_at`, optional `pin`. Local packs: `source_path`, `transfer`, `imported_at`.
+`.skm/packs/<name>.toml`: `version`, `name`, `kind` (`local` | `remote`), `updated_at`, plus kind-specific fields. Remote packs: `url`, `checkout`, `commit`, `skills_root`, `cloned_at`, optional `last_pull_error`, optional `pin`. Local packs: `source_path`, `transfer`, `imported_at`.
 
 Bundle `.skm/meta/<name>.toml`: `source_type = "remote"`, `repo_name`, `remote_url`, `path`, `commit`, `hash`, `imported_at`, `transfer = "clone"`.
 
@@ -550,8 +554,8 @@ Per-skill `.skm/meta/<pack>/<skill>.toml`: same fields plus `synced_at` (updated
 
 1. `owner/repo` → `https://github.com/owner/repo.git`; other HTTPS/SSH/`file://`/paths pass through.
 2. Re-adding an already registered URL prints the existing pack's skills and exits 0; conflicting `--pack` names are rejected (exit 2).
-3. `git clone` → discover → write registry + meta → library symlinks → rebuild index. No profile or agent changes.
-4. Clone failure rolls back checkout (exit 1). Zero skills: exit 0 with warning; registry kept.
+3. `git clone` into a staging directory → rename into place → discover → write registry + meta → library symlinks → rebuild index. No profile or agent changes. Stored URLs redact userinfo, and git runs with `GIT_TERMINAL_PROMPT=0`, `-c protocol.ext.allow=never`, and `GIT_ALLOW_PROTOCOL=https:http:ssh:git:file`.
+4. Clone failure rolls back staging/checkout without removing a pre-existing checkout (exit 1). Zero skills: exit 0 with warning; registry kept.
 
 ### `pack browse`
 
@@ -559,7 +563,7 @@ TTY required. Fetches `https://skills.sh/api/skills` (JSON); on failure scrapes 
 
 ### Pull and symlink refresh
 
-`pack pull`: `git pull --ff-only` per remote pack; warn and continue on failure; refresh library symlinks (add/remove/repoint); update registry, bundle meta, and per-skill `commit` / `synced_at`. `pack pull` does not call `reconcile()` (no agent symlink changes).
+`pack pull`: `git pull --ff-only` per remote pack (skipped for tag and commit pins); warn and continue on failure; refresh library symlinks (add/remove/repoint); update registry, bundle meta, and per-skill `commit` / `synced_at`. `pack pull` does not call `reconcile()` (no agent symlink changes).
 
 | Command | Pull | Library symlinks | Agent symlinks |
 |---------|------|------------------|----------------|

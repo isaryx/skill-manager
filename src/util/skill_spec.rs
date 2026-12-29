@@ -45,7 +45,7 @@ fn validate_skill_spec_with_expected(
 
 /// Validate every skill directory and warn or fail depending on `strict`.
 pub fn check_skill_specs(skill_dirs: &[PathBuf], strict: bool) -> Result<(), SkmError> {
-    check_skill_specs_with_rename(skill_dirs, strict, None)
+    check_skill_specs_with_rename(skill_dirs, strict, None, false)
 }
 
 /// Validate skills before import. A name/frontmatter mismatch always fails; other issues warn
@@ -55,24 +55,28 @@ pub fn check_skill_specs_for_import(
     strict: bool,
     rename_to: Option<&str>,
 ) -> Result<(), SkmError> {
-    check_skill_specs_with_rename(skill_dirs, strict, rename_to)
+    check_skill_specs_with_rename(skill_dirs, strict, rename_to, true)
 }
 
 fn check_skill_specs_with_rename(
     skill_dirs: &[PathBuf],
     strict: bool,
     rename_to: Option<&str>,
+    fail_on_name_mismatch: bool,
 ) -> Result<(), SkmError> {
+    let mut has_blocking = false;
     let reports = skill_dirs
         .iter()
         .map(|dir| {
+            let skill_root = resolve_skill_root(dir);
+            let parsed = parse_skill_md(&skill_root.join("SKILL.md"));
             let expected = if skill_dirs.len() == 1 {
                 let dir_name = dir.file_name().and_then(|name| name.to_str());
                 match rename_to {
                     None => dir_name,
                     Some(rename) => {
-                        let declared = read_frontmatter_name(dir);
-                        if declared.as_deref() == dir_name {
+                        let declared = parsed.as_ref().ok().and_then(|fm| fm.name.as_deref());
+                        if declared == dir_name {
                             dir_name
                         } else {
                             Some(rename)
@@ -82,7 +86,15 @@ fn check_skill_specs_with_rename(
             } else {
                 dir.file_name().and_then(|name| name.to_str())
             };
-            validate_skill_spec_with_expected(dir, expected)
+            let (issues, name_mismatch) = spec_issues_from_parsed(&skill_root, parsed, expected);
+            if name_mismatch {
+                has_blocking = true;
+            }
+            SkillValidationReport {
+                path: skill_root.display().to_string(),
+                valid: issues.is_empty(),
+                issues,
+            }
         })
         .filter(|report| !report.valid)
         .collect::<Vec<_>>();
@@ -93,14 +105,7 @@ fn check_skill_specs_with_rename(
         }
     }
 
-    let has_blocking = reports.iter().any(|report| {
-        report
-            .issues
-            .iter()
-            .any(|issue| issue.contains("does not match directory"))
-    });
-
-    if (strict || has_blocking) && !reports.is_empty() {
+    if (strict || (fail_on_name_mismatch && has_blocking)) && !reports.is_empty() {
         let paths = reports
             .iter()
             .map(|report| report.path.as_str())
@@ -110,12 +115,6 @@ fn check_skill_specs_with_rename(
     }
 
     Ok(())
-}
-
-fn read_frontmatter_name(skill_dir: &Path) -> Option<String> {
-    parse_skill_md(&skill_dir.join("SKILL.md"))
-        .ok()
-        .and_then(|frontmatter| frontmatter.name)
 }
 
 fn resolve_skill_root(path: &Path) -> PathBuf {
@@ -136,9 +135,27 @@ fn spec_issues(skill_dir: &Path, expected_name: Option<&str>) -> Vec<String> {
         return vec![format!("SKILL.md not found in {}", skill_dir.display())];
     }
 
-    let frontmatter = match parse_skill_md(&skill_file) {
+    let parsed = parse_skill_md(&skill_file);
+    let (issues, _) = spec_issues_from_parsed(skill_dir, parsed, expected_name);
+    issues
+}
+
+fn spec_issues_from_parsed(
+    skill_dir: &Path,
+    parsed: Result<SkillFrontmatter, String>,
+    expected_name: Option<&str>,
+) -> (Vec<String>, bool) {
+    let skill_file = skill_dir.join("SKILL.md");
+    if !skill_file.is_file() {
+        return (
+            vec![format!("SKILL.md not found in {}", skill_dir.display())],
+            false,
+        );
+    }
+
+    let frontmatter = match parsed {
         Ok(frontmatter) => frontmatter,
-        Err(err) => return vec![err],
+        Err(err) => return (vec![err], false),
     };
 
     let expected = expected_name.or_else(|| skill_dir.file_name().and_then(|name| name.to_str()));
@@ -194,8 +211,12 @@ pub fn read_description(skill_dir: &Path) -> Option<String> {
         .and_then(|frontmatter| frontmatter.description)
 }
 
-fn validate_frontmatter(frontmatter: &SkillFrontmatter, expected_name: &str) -> Vec<String> {
+fn validate_frontmatter(
+    frontmatter: &SkillFrontmatter,
+    expected_name: &str,
+) -> (Vec<String>, bool) {
     let mut issues = Vec::new();
+    let mut name_mismatch = false;
 
     match frontmatter.name.as_deref() {
         None => issues.push("name: required field is missing".to_string()),
@@ -204,6 +225,7 @@ fn validate_frontmatter(frontmatter: &SkillFrontmatter, expected_name: &str) -> 
         }
         Some(name) => {
             if name != expected_name {
+                name_mismatch = true;
                 issues.push(format!(
                     "name: \"{name}\" does not match directory name \"{expected_name}\""
                 ));
@@ -240,7 +262,7 @@ fn validate_frontmatter(frontmatter: &SkillFrontmatter, expected_name: &str) -> 
         }
     }
 
-    issues
+    (issues, name_mismatch)
 }
 
 /// `^[a-z0-9][a-z0-9]*(-[a-z0-9]+)*$` (allows digit-leading names like `2fa`).

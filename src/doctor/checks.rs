@@ -10,11 +10,15 @@ use crate::error::SkmError;
 use crate::progress::display_path;
 use crate::resolver::{placement_name_is_disambiguated, resolve, ResolveError};
 use crate::setup::{target_dirs_for_setup, SelectedSetup};
+#[cfg(test)]
+use crate::store::discover_skill_ids;
 use crate::store::extends::{flatten_skill_ids, load_merged_flattened_profile};
 use crate::store::profiles::{list_profiles, load_profile};
-use crate::store::skills::{list_enabled_pool_ids, read_disabled_ids};
+#[cfg(test)]
+use crate::store::skills::list_enabled_pool_ids;
+use crate::store::skills::read_disabled_ids;
 use crate::store::validate::{inspect_store_path, StoreState};
-use crate::store::{discover_skill_ids, has_skill_meta, StorePaths};
+use crate::store::{has_skill_meta, StorePaths};
 use crate::sync::{
     is_foreign_occupant, resolve_link_target, tracked_paths, walk_store_owned_symlinks,
 };
@@ -152,10 +156,31 @@ pub fn check_store(store: &StorePaths) -> Vec<Issue> {
     }
 }
 
+#[cfg(test)]
 pub fn check_index(store: &StorePaths) -> Result<Vec<Issue>, SkmError> {
+    let enabled_on_disk: HashSet<String> = list_enabled_pool_ids(store)?.into_iter().collect();
+    check_index_enabled(store, &enabled_on_disk)
+}
+
+pub(crate) fn check_index_with(
+    store: &StorePaths,
+    skill_ids: &HashSet<String>,
+    disabled: &HashSet<String>,
+) -> Result<Vec<Issue>, SkmError> {
+    let enabled_on_disk: HashSet<String> = skill_ids
+        .iter()
+        .filter(|id| !disabled.contains(*id))
+        .cloned()
+        .collect();
+    check_index_enabled(store, &enabled_on_disk)
+}
+
+fn check_index_enabled(
+    store: &StorePaths,
+    enabled_on_disk: &HashSet<String>,
+) -> Result<Vec<Issue>, SkmError> {
     let mut issues = Vec::new();
 
-    let enabled_on_disk: HashSet<String> = list_enabled_pool_ids(store)?.into_iter().collect();
     if !store.index_db().is_file() {
         if !enabled_on_disk.is_empty() {
             issues.push(Issue::warn(
@@ -190,9 +215,9 @@ pub fn check_index(store: &StorePaths) -> Result<Vec<Issue>, SkmError> {
         }
     };
 
-    if index_ids != enabled_on_disk {
+    if index_ids != *enabled_on_disk {
         let missing = enabled_on_disk.difference(&index_ids).count();
-        let extra = index_ids.difference(&enabled_on_disk).count();
+        let extra = index_ids.difference(enabled_on_disk).count();
         issues.push(Issue::warn(
             "index.stale",
             format!(
@@ -229,17 +254,16 @@ fn walk_candidate_skill_dirs(
         return Ok(());
     }
 
+    if !dir.is_dir() {
+        return Ok(());
+    }
+
     // Subdirectories inside a valid skill (e.g. agents/, scripts/) are not skill roots.
     if dir != store_root && is_skill_dir(dir) {
         return Ok(());
     }
 
-    if dir != store_root
-        && dir.is_dir()
-        && !is_skill_dir(dir)
-        && !is_skill_bundle_in(dir, store_root)
-        && dir_has_content(dir)?
-    {
+    if dir != store_root && !is_skill_bundle_in(dir, store_root) && dir_has_content(dir)? {
         if let Some(id) = path_to_store_skill_id(store_root, dir) {
             issues.push(
                 Issue::warn(
@@ -250,10 +274,6 @@ fn walk_candidate_skill_dirs(
                 .with_path(display_path(dir)),
             );
         }
-    }
-
-    if !dir.is_dir() {
-        return Ok(());
     }
 
     for entry in fs::read_dir(dir)? {
@@ -287,11 +307,19 @@ fn is_known_meta(meta_id: &str, skill_ids: &HashSet<String>) -> bool {
     skill_ids.iter().any(|id| id.starts_with(&prefix))
 }
 
+#[cfg(test)]
 pub fn check_meta(store: &StorePaths) -> Result<Vec<Issue>, SkmError> {
-    let mut issues = Vec::new();
     let skill_ids: HashSet<String> = discover_skill_ids(store)?.into_iter().collect();
+    check_meta_with(store, &skill_ids)
+}
 
-    for id in &skill_ids {
+pub(crate) fn check_meta_with(
+    store: &StorePaths,
+    skill_ids: &HashSet<String>,
+) -> Result<Vec<Issue>, SkmError> {
+    let mut issues = Vec::new();
+
+    for id in skill_ids {
         if !has_skill_meta(store, id) {
             issues.push(
                 Issue::info(
@@ -316,7 +344,7 @@ pub fn check_meta(store: &StorePaths) -> Result<Vec<Issue>, SkmError> {
             let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
                 continue;
             };
-            if is_known_meta(stem, &skill_ids) {
+            if is_known_meta(stem, skill_ids) {
                 continue;
             }
             issues.push(
@@ -333,10 +361,19 @@ pub fn check_meta(store: &StorePaths) -> Result<Vec<Issue>, SkmError> {
     Ok(issues)
 }
 
+#[cfg(test)]
 pub fn check_profiles(store: &StorePaths) -> Result<Vec<Issue>, SkmError> {
-    let mut issues = Vec::new();
     let on_disk: HashSet<String> = discover_skill_ids(store)?.into_iter().collect();
     let disabled = read_disabled_ids(store)?;
+    check_profiles_with(store, &on_disk, &disabled)
+}
+
+pub(crate) fn check_profiles_with(
+    store: &StorePaths,
+    on_disk: &HashSet<String>,
+    disabled: &HashSet<String>,
+) -> Result<Vec<Issue>, SkmError> {
+    let mut issues = Vec::new();
 
     for name in list_profiles(store)? {
         let profile = match load_profile(store, &name) {
@@ -623,11 +660,12 @@ pub fn check_links(
                 .strip_prefix(&selected.project_root)
                 .unwrap_or(&path)
                 .to_string_lossy();
+            let quoted = shell_quote_path(&relative);
             issues.push(
                 Issue::warn(
                     "link.tracked",
                     format!(
-                        "store-owned skill link `{relative}` is tracked; run `git rm --cached -- {relative}`"
+                        "store-owned skill link `{relative}` is tracked; run `git rm --cached -- {quoted}`"
                     ),
                 )
                 .with_path(display_path(&path)),
@@ -638,10 +676,19 @@ pub fn check_links(
     Ok(issues)
 }
 
+fn shell_quote_path(path: &str) -> String {
+    if path
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '+' | '@'))
+    {
+        return path.to_string();
+    }
+    format!("'{}'", path.replace('\'', "'\\''"))
+}
+
 pub fn check_remotes(store: &StorePaths) -> Result<Vec<Issue>, SkmError> {
     use crate::store::remote::paths::safe_checkout_path;
     use crate::store::remote::registry::list_repos;
-    use crate::store::remote::update::skill_count_for_repo;
 
     let mut issues = Vec::new();
     for reg in list_repos(store)? {
@@ -688,8 +735,11 @@ pub fn check_remotes(store: &StorePaths) -> Result<Vec<Issue>, SkmError> {
             );
         }
 
-        let count = skill_count_for_repo(store, &reg.name)?;
-        if count == 0 {
+        use crate::store::read_skill_meta;
+        use crate::store::remote::git::path_last_commit;
+        use crate::store::remote::link::collect_repo_library_links;
+        let library_links = collect_repo_library_links(store, &reg.name)?;
+        if library_links.is_empty() {
             issues.push(
                 Issue::info(
                     "remote.no_skills",
@@ -702,10 +752,7 @@ pub fn check_remotes(store: &StorePaths) -> Result<Vec<Issue>, SkmError> {
             );
         }
 
-        use crate::store::read_skill_meta;
-        use crate::store::remote::git::path_last_commit;
-        use crate::store::remote::link::collect_repo_library_links;
-        for id in collect_repo_library_links(store, &reg.name)? {
+        for id in library_links {
             let link = store.skill_dir(&id);
             if link.is_symlink() && !link.exists() {
                 issues.push(

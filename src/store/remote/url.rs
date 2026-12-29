@@ -200,7 +200,14 @@ pub fn name_from_url(ref_str: &str) -> Result<String, SkmError> {
         )));
     };
 
-    let segment = url.trim_end_matches('/').rsplit('/').next().unwrap_or(&url);
+    let segment = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(&url)
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or(&url);
     let name = strip_git_suffix(segment);
     if name.is_empty() {
         return Err(SkmError::Usage(
@@ -218,25 +225,24 @@ fn strip_git_suffix(s: &str) -> &str {
     }
 }
 
-/// Normalize a URL for duplicate detection (lowercase host, strip `.git` suffix).
+/// Normalize a URL for duplicate detection (lowercase scheme/host/path, strip `.git` suffix;
+/// preserves case for `file://` paths).
 pub fn normalize_url(url: &str) -> String {
     let trimmed = url.trim_end_matches('/');
     let without_git = strip_git_suffix(trimmed);
 
-    if let Some(rest) = without_git.strip_prefix("https://") {
-        return format!("https://{}", rest.to_lowercase());
+    if let Some((scheme, rest)) = without_git.split_once("://") {
+        let scheme_lower = scheme.to_ascii_lowercase();
+        if scheme_lower == "file" {
+            return format!("file://{rest}");
+        }
+        if matches!(scheme_lower.as_str(), "https" | "http" | "ssh") {
+            return format!("{scheme_lower}://{}", rest.to_lowercase());
+        }
     }
-    if let Some(rest) = without_git.strip_prefix("http://") {
-        return format!("http://{}", rest.to_lowercase());
-    }
+
     if let Some(rest) = without_git.strip_prefix("git@") {
         return format!("git@{}", rest.to_lowercase());
-    }
-    if let Some(rest) = without_git.strip_prefix("ssh://") {
-        return format!("ssh://{}", rest.to_lowercase());
-    }
-    if let Some(rest) = without_git.strip_prefix("file://") {
-        return format!("file://{}", rest);
     }
 
     without_git.to_lowercase()
@@ -250,15 +256,33 @@ pub fn canonical_repo_key(url: &str) -> String {
     normalize_url(url)
 }
 
-/// Extract `owner/repo` from a GitHub HTTPS or `git@` URL, if present.
+/// Extract `owner/repo` from a GitHub HTTPS, `ssh://`, or `git@` URL, if present.
 pub fn github_owner_repo(url: &str) -> Option<String> {
     let normalized = normalize_url(url);
-    let rest = normalized
-        .strip_prefix("https://github.com/")
-        .or_else(|| normalized.strip_prefix("git@github.com:"))?;
+    let rest = if let Some(after) = normalized.strip_prefix("https://") {
+        let (authority, path) = after.split_once('/')?;
+        let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+        if host != "github.com" {
+            return None;
+        }
+        path
+    } else if let Some(after) = normalized.strip_prefix("ssh://") {
+        let (authority, path) = after.split_once('/')?;
+        let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+        if host != "github.com" {
+            return None;
+        }
+        path
+    } else {
+        normalized.strip_prefix("git@github.com:")?
+    };
     let parts: Vec<&str> = rest.split('/').collect();
     if parts.len() == 2 && is_valid_github_segment(parts[0]) && is_valid_github_segment(parts[1]) {
-        return Some(format!("{}/{}", parts[0], parts[1]));
+        return Some(format!(
+            "{}/{}",
+            parts[0].to_ascii_lowercase(),
+            parts[1].to_ascii_lowercase()
+        ));
     }
     None
 }
@@ -286,7 +310,7 @@ fn is_owner_repo(s: &str) -> bool {
 
 /// Whether `owner/repo` is valid GitHub shorthand (used by browse and URL resolution).
 pub(crate) fn is_github_owner_repo(owner: &str, repo: &str) -> bool {
-    is_owner_repo(&format!("{owner}/{repo}"))
+    is_valid_github_segment(owner) && is_valid_github_segment(repo) && !owner.contains('.')
 }
 
 #[cfg(test)]

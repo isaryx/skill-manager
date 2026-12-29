@@ -65,41 +65,73 @@ pub fn rebuild_from_store(store: &StorePaths) -> Result<(), SkmError> {
     fs::create_dir_all(store.meta_dir())?;
     fs::create_dir_all(store.profiles_dir())?;
 
+    let disabled = skills::read_disabled_ids(store)?;
+    let skill_ids = discover_skill_ids(store)?;
+    rebuild_from_store_with(store, &skill_ids, &disabled)
+}
+
+/// Adopt on-disk skills missing meta, then rebuild `index.db`.
+pub fn refresh_store_index(store: &StorePaths) -> Result<(), SkmError> {
+    fs::create_dir_all(store.meta_dir())?;
+    fs::create_dir_all(store.profiles_dir())?;
+
+    let disabled = skills::read_disabled_ids(store)?;
+    let skill_ids = discover_skill_ids(store)?;
+    crate::store::ensure_meta_for_skills(store, &skill_ids, &disabled)?;
+    rebuild_from_store_with(store, &skill_ids, &disabled)
+}
+
+fn rebuild_from_store_with(
+    store: &StorePaths,
+    skill_ids: &[String],
+    disabled: &std::collections::HashSet<String>,
+) -> Result<(), SkmError> {
     let mut conn = open_index(store)?;
     let tx = conn.transaction()?;
     tx.execute("DELETE FROM skills", [])?;
 
-    let disabled = skills::read_disabled_ids(store)?;
-    for id in discover_skill_ids(store)? {
-        let skill_path = store.skill_dir(&id);
+    let mut bundle_meta_cache: std::collections::HashMap<String, Option<(String, String)>> =
+        std::collections::HashMap::new();
+    for id in skill_ids {
+        let skill_path = store.skill_dir(id);
         if !is_skill_dir(&skill_path) {
             continue;
         }
 
-        let meta_path = store.meta_file(&id);
+        let meta_path = store.meta_file(id);
         let (source_type, source_path, hash) = if meta_path.is_file() {
             let content = fs::read_to_string(&meta_path)?;
             let meta: SkillMeta = toml::from_str(&content)?;
             (meta.source_type, Some(meta.path), meta.hash)
-        } else if let Some(bundle_id) = crate::store::bundle_meta_for_skill(store, &id) {
-            let bundle_meta_path = store.meta_file(&bundle_id);
-            if bundle_meta_path.is_file() {
-                let content = fs::read_to_string(&bundle_meta_path)?;
-                let meta: SkillMeta = toml::from_str(&content)?;
-                let hash = hash_directory(&skill_path)?;
-                (meta.source_type, Some(meta.path), hash)
-            } else {
-                let hash = hash_directory(&skill_path)?;
-                ("unknown".to_string(), None, hash)
+        } else if let Some(bundle_id) = crate::store::bundle_meta_for_skill(store, id) {
+            let cached = match bundle_meta_cache.get(&bundle_id) {
+                Some(entry) => entry.clone(),
+                None => {
+                    let bundle_meta_path = store.meta_file(&bundle_id);
+                    let parsed = if bundle_meta_path.is_file() {
+                        let content = fs::read_to_string(&bundle_meta_path)?;
+                        let meta: SkillMeta = toml::from_str(&content)?;
+                        Some((meta.source_type, meta.path))
+                    } else {
+                        None
+                    };
+                    bundle_meta_cache.insert(bundle_id, parsed.clone());
+                    parsed
+                }
+            };
+            let hash = hash_directory(&skill_path)?;
+            match cached {
+                Some((st, sp)) => (st, Some(sp), hash),
+                None => ("unknown".to_string(), None, hash),
             }
         } else {
             let hash = hash_directory(&skill_path)?;
             ("unknown".to_string(), None, hash)
         };
 
-        let leaf_name = id.rsplit('/').next().unwrap_or(&id).to_string();
+        let leaf_name = id.rsplit('/').next().unwrap_or(id).to_string();
         let description = skill_spec::read_description(&skill_path).unwrap_or_default();
-        let enabled = !disabled.contains(&id);
+        let enabled = !disabled.contains(id);
 
         tx.execute(
             "INSERT INTO skills (id, name, source_type, source_path, kind, sha, hash, description, enabled) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -119,12 +151,6 @@ pub fn rebuild_from_store(store: &StorePaths) -> Result<(), SkmError> {
 
     tx.commit()?;
     Ok(())
-}
-
-/// Adopt on-disk skills missing meta, then rebuild `index.db`.
-pub fn refresh_store_index(store: &StorePaths) -> Result<(), SkmError> {
-    crate::store::ensure_meta_for_discovered_skills(store)?;
-    rebuild_from_store(store)
 }
 
 const LIST_SKILLS_SQL: &str = "SELECT id, name, source_type, source_path, kind, sha, hash, description, enabled FROM skills WHERE enabled = 1 ORDER BY id";

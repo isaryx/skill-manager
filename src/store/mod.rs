@@ -179,23 +179,31 @@ pub fn has_skill_meta(store: &StorePaths, skill_id: &str) -> bool {
 
 /// Write provenance meta for on-disk skills that have none (create-if-missing only).
 pub fn ensure_meta_for_discovered_skills(store: &StorePaths) -> Result<(), SkmError> {
+    let disabled = skills::read_disabled_ids(store)?;
+    let skill_ids = discover_skill_ids(store)?;
+    ensure_meta_for_skills(store, &skill_ids, &disabled)
+}
+
+pub(crate) fn ensure_meta_for_skills(
+    store: &StorePaths,
+    skill_ids: &[String],
+    disabled: &std::collections::HashSet<String>,
+) -> Result<(), SkmError> {
     use jiff::Timestamp;
 
     use crate::config::SkillMeta;
-    use crate::store::skills;
     use crate::util::{hash_directory, is_skill_dir};
 
-    let disabled = skills::read_disabled_ids(store)?;
-    for id in discover_skill_ids(store)? {
-        if disabled.contains(&id) {
+    for id in skill_ids {
+        if disabled.contains(id) {
             continue;
         }
-        let skill_path = store.skill_dir(&id);
-        if !is_skill_dir(&skill_path) || has_skill_meta(store, &id) {
+        let skill_path = store.skill_dir(id);
+        if !is_skill_dir(&skill_path) || has_skill_meta(store, id) {
             continue;
         }
 
-        let meta_id = meta_owner_id(&id);
+        let meta_id = meta_owner_id(id);
         let owner_path = store.skill_dir(meta_id);
         let meta = SkillMeta::new(
             "store",

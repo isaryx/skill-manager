@@ -61,7 +61,7 @@ pub fn safe_checkout_path(store: &StorePaths, reg: &PackRegistration) -> Result<
     validate_checkout_rel(rel, &reg_path)?;
     let path = checkout_path(store, rel);
     let base = remotes_dir(store);
-    if !crate::util::is_path_inside(&base, &path) || path == base {
+    if !crate::util::is_path_inside(&base, &path) || crate::util::paths_equal(&base, &path) {
         return Err(SkmError::InvalidStore {
             path: reg_path,
             message: format!("remote pack checkout escapes remotes directory: {rel}"),

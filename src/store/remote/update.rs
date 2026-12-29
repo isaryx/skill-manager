@@ -103,6 +103,7 @@ pub fn refresh_repo_after_pull(
         Some(root) => root,
         None => {
             refresh_library_symlinks(store, &reg.name, &[])?;
+            let _ = crate::store::remove_skill_meta(store, &reg.name);
             return Ok(Some(String::new()));
         }
     };
@@ -121,7 +122,7 @@ pub fn refresh_repo_after_pull(
             .unwrap_or_else(|| reg.updated_at.clone()),
         transfer: "clone".to_string(),
         repo_name: Some(reg.name.clone()),
-        remote_url: reg.url.clone(),
+        remote_url: reg.url.as_deref().map(redact_url_userinfo),
         commit: Some(commit.to_string()),
         synced_at: None,
     };

@@ -137,7 +137,7 @@ fn install_one_symlink(store: &StorePaths, id: &str, target: &Path) -> Result<()
         if link_path.is_symlink() {
             let current = fs::read_link(&link_path)?;
             let current_abs = if current.is_absolute() {
-                current
+                current.canonicalize().unwrap_or(current)
             } else {
                 link_path
                     .parent()
@@ -146,8 +146,7 @@ fn install_one_symlink(store: &StorePaths, id: &str, target: &Path) -> Result<()
                     .canonicalize()
                     .unwrap_or(current)
             };
-            let want = target.canonicalize().unwrap_or(target.clone());
-            if current_abs == want {
+            if current_abs == target {
                 return Ok(());
             }
             fs::remove_file(&link_path)?;

@@ -44,20 +44,8 @@ pub struct LsJson {
 }
 
 pub fn write_json<T: Serialize>(value: &T) -> Result<(), SkmError> {
-    write_json_with(value, false)
-}
-
-pub fn write_json_pretty<T: Serialize>(value: &T) -> Result<(), SkmError> {
-    write_json_with(value, true)
-}
-
-fn write_json_with<T: Serialize>(value: &T, pretty: bool) -> Result<(), SkmError> {
-    let line = if pretty {
-        serde_json::to_string_pretty(value)
-    } else {
-        serde_json::to_string(value)
-    }
-    .map_err(|e| SkmError::Usage(format!("failed to encode JSON: {e}")))?;
+    let line = serde_json::to_string(value)
+        .map_err(|e| SkmError::Usage(format!("failed to encode JSON: {e}")))?;
     write_stdout_line(&line)
 }
 

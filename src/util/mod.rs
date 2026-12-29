@@ -316,7 +316,10 @@ fn discover_skill_dirs_walk(
     skills: &mut Vec<PathBuf>,
     visited: &mut HashSet<PathBuf>,
 ) -> Result<(), SkmError> {
-    if dir.file_name().and_then(|n| n.to_str()) == Some(".skm") {
+    if matches!(
+        dir.file_name().and_then(|n| n.to_str()),
+        Some(".skm" | ".git")
+    ) {
         return Ok(());
     }
 
@@ -324,7 +327,7 @@ fn discover_skill_dirs_walk(
         return Ok(());
     };
     if let Some(boundary) = boundary {
-        if !is_path_inside(boundary, &canon) {
+        if !canon.starts_with(boundary) {
             if error_on_escape {
                 return Err(SkmError::SymlinkInSkillTree(dir.to_path_buf()));
             }
@@ -350,11 +353,11 @@ fn discover_skill_dirs_walk(
         if file_type.is_dir() {
             discover_skill_dirs_walk(&path, boundary, error_on_escape, skills, visited)?;
         } else if file_type.is_symlink() {
+            let Ok(target_canon) = fs::canonicalize(&path) else {
+                continue;
+            };
             if let Some(boundary) = boundary {
-                let target_ok = fs::canonicalize(&path)
-                    .map(|target| is_path_inside(boundary, &target))
-                    .unwrap_or(false);
-                if !target_ok {
+                if !target_canon.starts_with(boundary) {
                     if error_on_escape {
                         return Err(SkmError::SymlinkInSkillTree(path));
                     }
@@ -362,7 +365,9 @@ fn discover_skill_dirs_walk(
                 }
             }
             if is_skill_dir(&path) {
-                skills.push(path);
+                if visited.insert(target_canon) {
+                    skills.push(path);
+                }
             } else if path.is_dir() {
                 discover_skill_dirs_walk(&path, boundary, error_on_escape, skills, visited)?;
             }

@@ -90,11 +90,11 @@ Store path resolution: `--store` → `SKM_STORE` → app config → `~/.skill-st
 |-----|-----------------|---------|
 | `select_setup` | yes (`read_setup`) | doctor with `--user` (lenient path uses `select_setup_lenient`) |
 | `select_setup_lenient` | no (`read_setup_raw`) | doctor (report `unknown_agent` instead of failing early) |
-| `select_command_setup` | yes | status, sync, use-profiles, add-profile, remove-profile, use-agents, profile show (requires `./.skm.toml` unless `--user`) |
+| `select_command_setup` | yes | status, sync, use-profiles, add-profile, remove-profile, use-agents, add-agent, remove-agent (requires `./.skm.toml` unless `--user`); optional in `profile show` to mark active status |
 | `select_project_setup` | yes | destroy (requires `./.skm.toml`) |
 | `select_project_setup_raw` | no | `destroy` (tear down even a broken agent list; known agent dirs are still unwired) |
 
-`--user` / `-u` always loads `~/.skm.toml`. Default: `./.skm.toml` if present, else user setup.
+`--user` / `-u` always loads `~/.skm.toml`. `select_setup` / `select_setup_lenient` fall back to `~/.skm.toml` when `./.skm.toml` is absent; `select_command_setup` requires `./.skm.toml` unless `--user`.
 
 **Agents** (see [SPEC.md](SPEC.md#agent-adapters)): `generic`, `claude-code`, `cursor`, `gemini-cli`, `copilot-cli`, `antigravity`.
 
@@ -139,7 +139,7 @@ cli/          Command handlers, clap (cli/mod.rs), JSON (cli/output.rs); `pack` 
 setup.rs      Setup file selection, active profile writes
 store/        StorePaths, discovery, profiles, extends graph, pool import, disabled, validate
 store/packs/  Pack registry, rename, remove (local + remote)
-store/remote/ Git remotes: url, discover, git, registry, link, register, pin, meta, update, skills_sh
+store/remote/ Git remotes: url, paths, discover, git, registry, link, register, pin, meta, update, skills_sh
 resolver/     Pure profile → SkillPlacement
 sync/         reconcile(), symlink walk/apply (sync/links.rs), managed local exclude
 doctor/       Read-only checks → Issue list
@@ -194,7 +194,7 @@ keep the search field, one item row, the status line, and the hint bar.
 a skill was inherited from — that attribution is what `profile show` prints.
 
 **The resolver stays I/O-free.** Rather than teach `resolve` about the graph, callers use
-`extends::load_flattened_profile`, which returns a plain `ProfileFile` with the graph already
+`extends::load_merged_flattened_profile`, which returns a plain `ProfileFile` with the graph already
 collapsed into `skill`. Keeps `resolver` unit-testable in isolation.
 
 **Which view to use.** Operations that *edit* profile files (`profile setup`, `skill rm`) work on
@@ -297,7 +297,7 @@ With `--json`, failures emit one JSON envelope on stderr (`error.code`, `error.m
 
 | Level | Location | Notes |
 |-------|----------|-------|
-| Unit | `#[cfg(test)]` in modules | resolver, profiles, discovery, adapters |
+| Unit | `#[cfg(test)]` in modules | resolver, profiles, discovery, adapters; shared env lock/guards in `src/test_support.rs` |
 | Integration | `tests/*.rs` (`common/` helpers) | `assert_cmd`; isolate with temp `HOME` + `SKM_STORE`; `tests/command_isolation.rs` for store/project boundaries |
 
 ```bash
@@ -325,7 +325,7 @@ Helper pattern in `tests/common/mod.rs`: `with_env(home, store)` sets `HOME`, `X
 ### New profile-graph consumer
 
 Decide whether the operation edits files (direct list) or resolves placements (flattened list),
-then use `load_profile` or `extends::load_flattened_profile` accordingly. Anything that resolves
+then use `load_profile` or `extends::load_merged_flattened_profile` accordingly. Anything that resolves
 must tolerate a broken graph: `doctor` reports `profile.extend_broken` instead of aborting, and
 `clear_active_profile_if_empty` declines to act when flattening fails.
 
@@ -340,7 +340,7 @@ must tolerate a broken graph: `doctor` reports `profile.extend_broken` instead o
 
 Reuse `tui::MultiSelect` rather than `dialoguer::MultiSelect` so the keys and hint bar stay
 consistent. Add widget behavior as pure `State` methods with unit tests; gate the command on
-`io::stdin().is_terminal()` and return `SkmError::NotATty` off-TTY.
+`io::stdin().is_terminal()` (and `io::stderr().is_terminal()` when rendering directly to stderr, as in `pack browse`) and return `SkmError::NotATty` off-TTY.
 
 ### New mutating command
 
@@ -370,7 +370,7 @@ Two invariants worth keeping when touching `sync/exclude.rs`:
 | 0.3.2 | Shipped | Project commands require `./.skm.toml` unless `--user`; grouped root help |
 | 0.3.3 | Shipped | Multi-active profiles; `use-profiles` / `use-agents` + add/remove commands |
 | 0.4.0 | Shipped | Search, validate, repo-qualified imports, install/update scripts |
-| 0.5.0 | Shipped | Git remotes: `repo add`, `repo ls`, `update`; pull-before-`sync` (removed in unreleased pack CLI) |
+| 0.5.0 | Shipped | Git remotes: `repo add`, `repo ls`, `update`; pull-before-`sync` (removed in 0.7.0) |
 | 0.5.1 | Shipped | `repo rm` / `pin` / `browse`, `import github:…`, GitLab URLs, per-skill sync meta |
 | 0.6.0 | Shipped | Drop legacy setup config shims (`agent`, string `active`, `codex` alias) |
 | 0.7.0 | Shipped | Pack CLI (`skm pack …`), `.skm/packs/` registry, default `pack import` copy, `sync` without pull |

@@ -63,7 +63,7 @@ pub struct Cli {
     pub verbose: bool,
 
     /// Store root directory (env: SKM_STORE)
-    #[arg(long, global = true, env = "SKM_STORE")]
+    #[arg(long, global = true)]
     pub store: Option<PathBuf>,
 
     /// Emit machine-readable JSON on stdout (`status`, `ls`, `search`, `skill ls`, `skill validate`, `doctor`, `pack ls` only); failures emit a JSON error envelope on stderr

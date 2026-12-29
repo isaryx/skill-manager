@@ -31,21 +31,33 @@ impl LeaderboardRepo {
 
 /// Fetch the leaderboard, preferring the JSON API and falling back to HTML scraping.
 pub fn fetch_leaderboard() -> Result<Vec<LeaderboardRepo>, SkmError> {
-    if let Ok(repos) = try_fetch_api() {
-        if !repos.is_empty() {
-            return Ok(repos);
-        }
-    }
-    try_fetch_html()
+    let agent = ureq::AgentBuilder::new()
+        .https_only(true)
+        .timeout_connect(Duration::from_secs(10))
+        .timeout_read(Duration::from_secs(60))
+        .build();
+    let api_err = match try_fetch_api(&agent) {
+        Ok(repos) if !repos.is_empty() => return Ok(repos),
+        Ok(_) => None,
+        Err(err) => Some(err),
+    };
+    try_fetch_html(&agent).map_err(|html_err| match api_err {
+        Some(api_err) => fetch_failed(format!(
+            "{}; API fallback failed: {}",
+            html_err.leaf(),
+            api_err.leaf()
+        )),
+        None => html_err,
+    })
 }
 
-fn try_fetch_api() -> Result<Vec<LeaderboardRepo>, SkmError> {
-    let body = fetch_text(API_URL)?;
+fn try_fetch_api(agent: &ureq::Agent) -> Result<Vec<LeaderboardRepo>, SkmError> {
+    let body = fetch_text(agent, API_URL)?;
     parse_api_json(&body)
 }
 
-fn try_fetch_html() -> Result<Vec<LeaderboardRepo>, SkmError> {
-    let body = fetch_text(HOME_URL)?;
+fn try_fetch_html(agent: &ureq::Agent) -> Result<Vec<LeaderboardRepo>, SkmError> {
+    let body = fetch_text(agent, HOME_URL)?;
     let repos = parse_html(&body)?;
     if repos.is_empty() {
         return Err(fetch_failed("could not find any repositories on skills.sh"));
@@ -53,12 +65,7 @@ fn try_fetch_html() -> Result<Vec<LeaderboardRepo>, SkmError> {
     Ok(repos)
 }
 
-fn fetch_text(url: &str) -> Result<String, SkmError> {
-    let agent = ureq::AgentBuilder::new()
-        .https_only(true)
-        .timeout_connect(Duration::from_secs(10))
-        .timeout_read(Duration::from_secs(60))
-        .build();
+fn fetch_text(agent: &ureq::Agent, url: &str) -> Result<String, SkmError> {
     match agent.get(url).call() {
         Ok(response) => response.into_string().map_err(|e| network_error(url, e)),
         Err(ureq::Error::Status(code, _)) => {
@@ -138,8 +145,10 @@ fn parse_skill_href_segment(segment: &str) -> Option<(String, String, u64)> {
     if should_skip_owner(owner) || !is_github_owner_repo(owner, repo) {
         return None;
     }
-    let scoped = segment.split("</a>").next().unwrap_or(segment);
-    let installs = parse_weekly_installs(scoped).unwrap_or(0);
+    let installs = segment
+        .split_once("</a>")
+        .and_then(|(scoped, _)| parse_weekly_installs(scoped))
+        .unwrap_or(0);
     Some((owner.to_string(), repo.to_string(), installs))
 }
 
@@ -224,16 +233,16 @@ fn sort_repos(mut repos: Vec<LeaderboardRepo>) -> Vec<LeaderboardRepo> {
 
 /// Format install counts for the browse list (`115k`, `1.2M`).
 pub fn format_installs(installs: u64) -> String {
-    if installs >= 1_000_000 {
+    if installs >= 999_500 {
         let millions = installs as f64 / 1_000_000.0;
-        if millions >= 10.0 {
+        if millions >= 9.95 {
             format!("{:.0}M", millions)
         } else {
             format!("{:.1}M", millions)
         }
     } else if installs >= 1_000 {
         let thousands = installs as f64 / 1_000.0;
-        if thousands >= 100.0 {
+        if thousands >= 99.95 {
             format!("{:.0}k", thousands)
         } else {
             format!("{:.1}k", thousands)

@@ -77,16 +77,6 @@ pub fn reconcile_for_profiles(
     reconcile_with_setup(store, selected, Some(profiles), options)
 }
 
-/// Sync skill links for one profile without saving it as active.
-pub fn reconcile_for_profile(
-    store: &StorePaths,
-    selected: &SelectedSetup,
-    profile: &str,
-    options: ReconcileOptions,
-) -> Result<(), SkmError> {
-    reconcile_for_profiles(store, selected, &[profile.to_string()], options)
-}
-
 pub fn reconcile_with_setup(
     store: &StorePaths,
     selected: &SelectedSetup,
@@ -148,7 +138,10 @@ pub fn reconcile_with_setup(
             let skipped_set: HashSet<&str> = skipped.iter().map(String::as_str).collect();
             let names: Vec<String> = placements
                 .iter()
-                .filter(|placement| !skipped_set.contains(placement.name.as_str()))
+                .filter(|placement| {
+                    !skipped_set.contains(placement.name.as_str())
+                        && placement_source_in_store(placement, &store_root)
+                })
                 .map(|placement| placement.name.clone())
                 .collect();
             for name in to_unwire {
@@ -186,10 +179,7 @@ pub fn reconcile_with_setup(
             .iter()
             .filter(|placement| {
                 !is_foreign_occupant(&target.dir.join(&placement.name), &store_root)
-                    && placement
-                        .source
-                        .canonicalize()
-                        .is_ok_and(|src| is_path_inside(&store_root, &src))
+                    && placement_source_in_store(placement, &store_root)
             })
             .map(|placement| placement.name.clone())
             .collect();
@@ -223,6 +213,13 @@ pub fn reconcile_with_setup(
     .map_err(|e| e.op("recording remote skill sync metadata"))?;
 
     Ok(())
+}
+
+fn placement_source_in_store(placement: &SkillPlacement, store_root: &Path) -> bool {
+    placement
+        .source
+        .canonicalize()
+        .is_ok_and(|src| is_path_inside(store_root, &src))
 }
 
 /// `(to_wire, to_unwire, skipped_conflicts)`

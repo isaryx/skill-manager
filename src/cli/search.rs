@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use crate::db::{open_index, search_skills};
+use crate::db::{open_index_readonly, search_skills};
 use crate::error::SkmError;
 use crate::progress;
 use crate::store::extends::flatten_skill_ids;
@@ -21,8 +21,16 @@ struct SearchResult {
 
 pub fn run_search(store: &StorePaths, terms: &[String], json: bool) -> Result<(), SkmError> {
     store.ensure_initialized()?;
-    let rows = search_skills(&open_index(store)?, terms)?;
-    let memberships = profile_memberships(store)?;
+    let rows = if store.index_db().exists() {
+        search_skills(&open_index_readonly(store)?, terms)?
+    } else {
+        Vec::new()
+    };
+    let memberships = if rows.is_empty() {
+        HashMap::new()
+    } else {
+        profile_memberships(store)?
+    };
     let results: Vec<SearchResult> = rows
         .into_iter()
         .map(|row| SearchResult {
@@ -72,7 +80,8 @@ fn profile_memberships(store: &StorePaths) -> Result<HashMap<String, Vec<String>
             Ok(ids) => ids,
             Err(err) => {
                 progress::warn(format!(
-                    "skipping profile `{profile_name}` in search results: {err}"
+                    "skipping profile `{profile_name}` in search results: {}",
+                    err.leaf()
                 ));
                 continue;
             }

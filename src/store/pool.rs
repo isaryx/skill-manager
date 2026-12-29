@@ -300,7 +300,14 @@ pub fn plan_skill_removal(store: &StorePaths, id: &str) -> Result<SkillRemoval, 
 pub fn remove_skill(store: &StorePaths, plan: &SkillRemoval) -> Result<(), SkmError> {
     store.ensure_initialized()?;
 
-    if plan.remove_root.is_dir() {
+    if plan
+        .remove_root
+        .symlink_metadata()
+        .is_ok_and(|m| m.file_type().is_symlink())
+    {
+        fs::remove_file(&plan.remove_root)?;
+        prune_empty_parents(store.root(), &plan.remove_root);
+    } else if plan.remove_root.is_dir() {
         fs::remove_dir_all(&plan.remove_root)?;
         prune_empty_parents(store.root(), &plan.remove_root);
     }
@@ -314,6 +321,15 @@ pub fn remove_skill(store: &StorePaths, plan: &SkillRemoval) -> Result<(), SkmEr
     let bundle_meta = store.meta_file(&plan.id);
     if bundle_meta.is_file() {
         fs::remove_file(bundle_meta)?;
+    }
+
+    // If removing the root of a registered local pack, drop its orphaned registry file too.
+    if !plan.id.contains('/') {
+        if let Ok(pack) = crate::store::packs::registry::read_pack(store, &plan.id) {
+            if !pack.is_remote() {
+                let _ = crate::store::packs::registry::delete_pack_registry(store, &plan.id);
+            }
+        }
     }
 
     let skill_set: std::collections::HashSet<&str> =

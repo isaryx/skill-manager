@@ -9,7 +9,7 @@ use crate::progress;
 use crate::setup::clear_active_profile_if_empty;
 use crate::store::pool::{plan_skill_removal, remove_skill};
 use crate::store::profiles::{profiles_referencing_skills, remove_skills_from_profiles};
-use crate::store::skills::{interactive_skills_setup, list_enabled_pool_ids, read_disabled_ids};
+use crate::store::skills::{interactive_skills_setup, list_enabled_pool_ids};
 use crate::store::StorePaths;
 use crate::util::skill_spec;
 use crate::util::validate_store_skill_id;
@@ -52,11 +52,13 @@ pub fn run_setup(store: &StorePaths) -> Result<(), SkmError> {
     rebuild_from_store(store).map_err(|e| e.op("refreshing skill index"))?;
 
     let enabled = list_enabled_pool_ids(store)?;
-    let disabled = read_disabled_ids(store)?;
+    let disabled_count = crate::store::discover_skill_ids(store)?
+        .len()
+        .saturating_sub(enabled.len());
     progress::step(format!(
         "updated skill library ({} enabled, {} disabled)",
         enabled.len(),
-        disabled.len()
+        disabled_count
     ));
     Ok(())
 }
@@ -123,9 +125,19 @@ pub fn run_rm(store: &StorePaths, id: &str, force: bool, dry_run: bool) -> Resul
         }
     }
 
+    if plan.remove_root.is_symlink() {
+        let pack_hint = id
+            .split_once('/')
+            .map(|(pack, _)| format!(" (use `skm pack rm {pack}` to remove the pack)"))
+            .unwrap_or_default();
+        progress::warn(format!(
+            "`{id}` is a symlink managed by a remote pack{pack_hint}; `skm pack pull` may recreate it"
+        ));
+    }
+
+    remove_skill(store, &plan).map_err(|e| e.op(format!("removing skill `{id}`")))?;
     let updated_profiles = remove_skills_from_profiles(store, &plan.skill_ids)
         .map_err(|e| e.op(format!("updating profiles for skill `{id}`")))?;
-    remove_skill(store, &plan).map_err(|e| e.op(format!("removing skill `{id}`")))?;
 
     for profile_name in &updated_profiles {
         clear_active_profile_if_empty(&cwd, store, profile_name)

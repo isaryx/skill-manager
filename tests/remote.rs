@@ -1,27 +1,11 @@
 mod common;
 
 use std::fs;
-use std::process::Command as ProcessCommand;
 
 use predicates::prelude::*;
 use tempfile::TempDir;
 
-use common::{git_available, git_init, init_project, with_env, write_profile};
-
-fn git(repo: &std::path::Path, args: &[&str]) {
-    let status = ProcessCommand::new("git")
-        .current_dir(repo)
-        .env("PRE_COMMIT_ALLOW_NO_CONFIG", "1")
-        .args(args)
-        .status()
-        .expect("git spawn");
-    assert!(
-        status.success(),
-        "git {:?} failed in {}",
-        args,
-        repo.display()
-    );
-}
+use common::{git, git_available, git_init, init_project, with_env, write_profile};
 
 fn init_store(home: &std::path::Path, store: &std::path::Path) {
     with_env(home, store)

@@ -199,14 +199,30 @@ pub fn run_pack_show(store: &StorePaths, name: &str) -> Result<(), SkmError> {
         );
     }
     if let Some(path) = &pack.source_path {
-        println!("source: {path}");
+        println!("source: {}", crate::progress::sanitize_text(path));
     }
     if let Some(checkout) = &pack.checkout {
-        println!("checkout: {checkout}");
+        println!("checkout: {}", crate::progress::sanitize_text(checkout));
     }
     if let Some(commit) = &pack.commit {
-        println!("commit: {commit}");
+        println!("commit: {}", crate::progress::sanitize_text(commit));
     }
+    if let Some(pin) = &pack.pin {
+        println!("pin: {}", crate::progress::sanitize_text(pin));
+    }
+    if let Some(root) = &pack.skills_root {
+        println!(
+            "skills_root: {}",
+            if root.is_empty() { "." } else { root.as_str() }
+        );
+    }
+    if let Some(err) = &pack.last_pull_error {
+        println!("last_pull_error: {}", crate::progress::sanitize_text(err));
+    }
+    println!(
+        "updated_at: {}",
+        crate::progress::sanitize_text(&pack.updated_at)
+    );
     if skills.is_empty() {
         println!("skills: (none)");
     } else {

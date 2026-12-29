@@ -1,9 +1,6 @@
 use crate::config::{PackKind, PackRegistration};
 use crate::error::SkmError;
-use crate::store::packs::registry::{
-    delete_pack_registry, find_remote_by_url, list_remote_packs, pack_name_in_use, read_pack,
-    resolve_pack_name, write_pack,
-};
+use crate::store::packs::registry::{list_remote_packs, read_pack, resolve_pack_name, write_pack};
 use crate::store::StorePaths;
 
 pub fn list_repos(store: &StorePaths) -> Result<Vec<PackRegistration>, SkmError> {
@@ -28,14 +25,6 @@ pub fn write_repo(store: &StorePaths, reg: &PackRegistration) -> Result<(), SkmE
     write_pack(store, reg)
 }
 
-pub fn find_by_url(store: &StorePaths, url: &str) -> Result<Option<PackRegistration>, SkmError> {
-    find_remote_by_url(store, url)
-}
-
-pub fn alias_in_use(store: &StorePaths, alias: &str) -> Result<bool, SkmError> {
-    pack_name_in_use(store, alias)
-}
-
 pub fn resolve_alias(
     store: &StorePaths,
     url: &str,
@@ -43,8 +32,4 @@ pub fn resolve_alias(
     name_override: Option<&str>,
 ) -> Result<String, SkmError> {
     resolve_pack_name(store, PackKind::Remote, url, default_alias, name_override)
-}
-
-pub fn delete_repo_registry(store: &StorePaths, alias: &str) -> Result<(), SkmError> {
-    delete_pack_registry(store, alias)
 }

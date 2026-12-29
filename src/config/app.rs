@@ -63,8 +63,12 @@ pub fn read_app_config() -> Result<AppConfig, SkmError> {
     Ok(config)
 }
 
-pub fn try_read_app_config() -> Option<AppConfig> {
-    read_app_config().ok()
+pub fn try_read_app_config() -> Result<Option<AppConfig>, SkmError> {
+    match read_app_config() {
+        Ok(config) => Ok(Some(config)),
+        Err(SkmError::AppConfigNotFound(_)) => Ok(None),
+        Err(err) => Err(err),
+    }
 }
 
 pub fn write_app_config(store_path: &Path) -> Result<PathBuf, SkmError> {

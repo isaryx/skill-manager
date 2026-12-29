@@ -129,10 +129,6 @@ pub fn set_active_profiles(
     Ok(())
 }
 
-pub fn set_active_profile(setup: &mut SelectedSetup, profile_name: &str) -> Result<(), SkmError> {
-    set_active_profiles(setup, &[profile_name.to_string()])
-}
-
 pub fn clear_active_profile_if_empty(
     cwd: &Path,
     store: &StorePaths,

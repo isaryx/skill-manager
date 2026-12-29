@@ -31,6 +31,13 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked
+      - name: Check completions drift
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cargo run --locked --example generate-completions
+          git diff --exit-code -- completions/
+          test -f completions/_skm
+          head -n 1 completions/_skm | grep -q '^#compdef skm$'
       - name: Validate install scripts
         run: |
           if [[ "${RUNNER_OS}" == "Linux" ]]; then

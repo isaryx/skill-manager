@@ -210,10 +210,6 @@ pub fn load_merged_flattened_profile(
     })
 }
 
-pub fn load_flattened_profile(store: &StorePaths, name: &str) -> Result<ProfileFile, SkmError> {
-    load_merged_flattened_profile(store, &[name])
-}
-
 /// What a [`TreeNode`] represents. Stated rather than inferred: an empty profile is a childless
 /// leaf, so "has no children" does not mean "is a skill".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

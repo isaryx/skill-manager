@@ -32,10 +32,13 @@ pub fn record_remote_skill_sync(
     let synced_at = Timestamp::now().to_string();
     for (id, skill_path) in skills {
         let commit = path_last_commit(checkout, skill_path)?;
+        let existing = read_skill_meta(store, id)?;
         if mode == RemoteSyncRecord::AfterReconcile {
-            if let Some(existing) = read_skill_meta(store, id)? {
-                if existing.source_type == "remote" && existing.commit.as_deref() == Some(&commit) {
-                    let mut updated = existing;
+            if let Some(existing_meta) = &existing {
+                if existing_meta.source_type == "remote"
+                    && existing_meta.commit.as_deref() == Some(&commit)
+                {
+                    let mut updated = existing_meta.clone();
                     updated.synced_at = Some(synced_at.clone());
                     write_meta(store, id, &toml::to_string_pretty(&updated)?)?;
                     continue;
@@ -43,7 +46,7 @@ pub fn record_remote_skill_sync(
             }
         }
 
-        let imported_at = read_skill_meta(store, id)?
+        let imported_at = existing
             .map(|m| m.imported_at)
             .unwrap_or_else(|| synced_at.clone());
         let meta = SkillMeta {

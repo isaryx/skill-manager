@@ -51,10 +51,14 @@ pub fn run_checks(store: &StorePaths, force_user: bool) -> Result<Report, SkmErr
     issues.extend(checks::check_store(store));
 
     if store.is_initialized() {
-        issues.extend(checks::check_index(store)?);
+        let skill_ids: std::collections::HashSet<String> = crate::store::discover_skill_ids(store)?
+            .into_iter()
+            .collect();
+        let disabled = crate::store::skills::read_disabled_ids(store)?;
+        issues.extend(checks::check_index_with(store, &skill_ids, &disabled)?);
         issues.extend(checks::check_skills_on_disk(store)?);
-        issues.extend(checks::check_meta(store)?);
-        issues.extend(checks::check_profiles(store)?);
+        issues.extend(checks::check_meta_with(store, &skill_ids)?);
+        issues.extend(checks::check_profiles_with(store, &skill_ids, &disabled)?);
         issues.extend(checks::check_remotes(store)?);
     }
 

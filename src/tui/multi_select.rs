@@ -260,8 +260,7 @@ impl State {
             .iter()
             .enumerate()
             .filter(|(_, item)| {
-                // Short-circuit before `haystack` allocates: an empty query matches everything,
-                // and that is the state on every render until the user types.
+                // An empty query matches everything (the default until the user types).
                 terms.is_empty() || {
                     let haystack = item.haystack();
                     terms.iter().all(|term| haystack.contains(term))

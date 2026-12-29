@@ -1,8 +1,8 @@
-#compdef _skm
+#compdef skm
 
 autoload -U is-at-least
 
-__skm() {
+_skm() {
     typeset -A opt_args
     typeset -a _arguments_options
     local ret=1
@@ -25,14 +25,14 @@ __skm() {
 '--help[Print help (see more with '\''--help'\'')]' \
 '-V[Print version]' \
 '--version[Print version]' \
-":: :__skm_commands" \
+":: :_skm_commands" \
 "*::: :->skm" \
 && ret=0
     case $state in
     (skm)
         words=($line[1] "${words[@]}")
         (( CURRENT += 1 ))
-        curcontext="${curcontext%:*:*}:_skm-command-$line[1]:"
+        curcontext="${curcontext%:*:*}:skm-command-$line[1]:"
         case $line[1] in
             (init)
 _arguments "${_arguments_options[@]}" : \
@@ -253,7 +253,7 @@ _arguments "${_arguments_options[@]}" : \
 '--dry-run[Preview changes without writing (\`sync\`, \`pack pull\`, \`add-profile\`, \`remove-profile\`, \`skill rm\`, \`destroy\` only)]' \
 '-h[Print help (see more with '\''--help'\'')]' \
 '--help[Print help (see more with '\''--help'\'')]' \
-':path -- Skill directory or SKILL.md file:_files' \
+':path -- Skill directory, SKILL.md file, or store skill ID:_files' \
 && ret=0
 ;;
 (help)
@@ -900,8 +900,8 @@ esac
 esac
 }
 
-(( $+functions[__skm_commands] )) ||
-__skm_commands() {
+(( $+functions[_skm_commands] )) ||
+_skm_commands() {
     local commands; commands=(
 'init:Set up the skill store and project config (\`.skm.toml\`)' \
 'profile:Create and manage profiles' \
@@ -922,7 +922,7 @@ __skm_commands() {
 'pack:Manage skill packs (local and remote collections)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
-    _describe -t commands '_skm commands' commands "$@"
+    _describe -t commands 'skm commands' commands "$@"
 }
 (( $+functions[_skm__subcmd__add-agent_commands] )) ||
 _skm__subcmd__add-agent_commands() {
@@ -1493,8 +1493,8 @@ _skm__subcmd__use-profiles_commands() {
     _describe -t commands 'skm use-profiles commands' commands "$@"
 }
 
-if [ "$funcstack[1]" = "__skm" ]; then
-    __skm "$@"
+if [ "$funcstack[1]" = "_skm" ]; then
+    _skm "$@"
 else
-    compdef __skm _skm
+    compdef _skm skm
 fi

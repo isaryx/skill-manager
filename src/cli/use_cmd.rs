@@ -41,8 +41,11 @@ pub fn run_add_profile(
         ));
         return Ok(());
     }
-    let mut active = setup.setup.profile.active.clone();
-    active.push(profile.to_string());
+    let active = {
+        let mut active = setup.setup.profile.active.clone();
+        active.push(profile.to_string());
+        active
+    };
     ensure_nonempty_selection(store, &active)?;
     apply_active_profiles(store, setup, &active, options)
 }
@@ -134,10 +137,7 @@ fn interactive_select_profiles(
         MultiSelectItem::new(profile).selected(active_set.contains(profile.as_str()))
     });
 
-    MultiSelect::new("Active profiles")
-        .items(items)
-        .interact()
-        .map_err(|_| SkmError::SelectionCancelled)
+    MultiSelect::new("Active profiles").items(items).interact()
 }
 
 #[cfg(test)]

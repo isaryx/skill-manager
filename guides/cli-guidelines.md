@@ -347,6 +347,7 @@ When shipping a curl|bash installer alongside GitHub releases, follow these conv
 - Verify release artifacts against `SHA256SUMS` by default; `--no-verify` to skip.
 - Detect OS/arch defensively (`/usr/bin/uname` when available); fail clearly on unsupported platforms.
 - Do not edit shell rc files; print PATH instructions when the install dir is missing from `PATH`.
+- Keep the script self-contained for `curl | bash` (inline helpers such as `resolve_latest_github_release` rather than `source`ing sibling files).
 - Idempotent: safe to re-run (overwrite the existing binary).
 - Document the curl one-liner in README with `curl -fsSL` (follow redirects).
 
@@ -395,7 +396,7 @@ Avoid pulling in heavy stacks (async runtime, DB driver, git bindings) until the
 - [ ] stdout for data, stderr for diagnostics
 - [ ] NO_COLOR respected when using color
 - [ ] CI runs `cargo test`, `cargo clippy`, `cargo fmt --check`
-- [ ] `#![forbid(unsafe_code)]` unless there is a documented reason
+- [ ] `#![forbid(unsafe_code)]` (or `#![deny(unsafe_code)]` with narrowly scoped `#[allow(unsafe_code)]` where documented, e.g. test-only env guards)
 
 ---
 

@@ -66,7 +66,9 @@ pub fn register_repo(
 
     // Clone into a fresh sibling temp directory so a failed clone can never delete a
     // pre-existing checkout directory at `checkout`.
-    let staging = remotes.join(format!(".staging-{}-{}", alias, std::process::id()));
+    static STAGING_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = STAGING_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let staging = remotes.join(format!(".staging-{}-{}-{seq}", alias, std::process::id()));
     if staging.symlink_metadata().is_ok() {
         let _ = fs::remove_dir_all(&staging);
     }

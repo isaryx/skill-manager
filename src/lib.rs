@@ -18,8 +18,6 @@ mod test_support;
 pub mod tui;
 pub mod util;
 
-use std::env;
-
 use crate::cli::import::run_import;
 use crate::cli::ls::LsFilter;
 use crate::cli::pack::{
@@ -236,10 +234,11 @@ fn supports_dry_run(command: &Commands) -> bool {
 }
 
 pub fn init_logging(verbose: bool) {
-    let level = if verbose { "debug" } else { "warn" };
-    if env::var_os("RUST_LOG").is_none() {
-        env::set_var("RUST_LOG", format!("skill_manager={level}"));
-    }
+    let level = if verbose {
+        "skill_manager=debug"
+    } else {
+        "skill_manager=warn"
+    };
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(level))
         .format_timestamp(None)
         .init();

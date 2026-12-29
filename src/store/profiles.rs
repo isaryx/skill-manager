@@ -302,14 +302,6 @@ pub fn rename_pack_prefix_in_profiles(
     Ok(updated)
 }
 
-pub fn rename_repo_prefix_in_profiles(
-    store: &StorePaths,
-    old_prefix: &str,
-    new_prefix: &str,
-) -> Result<Vec<String>, SkmError> {
-    rename_pack_prefix_in_profiles(store, old_prefix, new_prefix)
-}
-
 /// Profile names that reference any skill under a pack prefix.
 pub fn profiles_referencing_pack_prefix(
     store: &StorePaths,
@@ -328,13 +320,6 @@ pub fn profiles_referencing_pack_prefix(
         }
     }
     Ok(names)
-}
-
-pub fn profiles_referencing_repo_prefix(
-    store: &StorePaths,
-    repo_name: &str,
-) -> Result<Vec<String>, SkmError> {
-    profiles_referencing_pack_prefix(store, repo_name)
 }
 
 /// Profile names that reference any of the given skill IDs.

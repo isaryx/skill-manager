@@ -36,25 +36,64 @@ pub fn rename_pack(
     let skill_ids = collect_pack_skill_ids(store, &reg)?;
     let old_root = store.skill_dir(old_name);
     let new_root = store.skill_dir(new_name);
-    match reg.kind {
-        PackKind::Remote => {
-            rename_remote_library(store, old_name, new_name, &skill_ids, new_name)?;
-        }
-        PackKind::Local => {
-            rename_local_library(store, old_name, new_name, &skill_ids)?;
-        }
-    }
+    let mut moved_symlinks: Vec<(String, String)> = Vec::new();
+    let mut moved_metas: Vec<(String, String, String)> = Vec::new();
+    let mut local_dir_moved = false;
+    let mut wrote_new_pack = false;
+    let mut deleted_old_pack = false;
+    let mut prev_disabled: Option<Vec<String>> = None;
+    let mut renamed_profiles = false;
 
-    let finish = (|| -> Result<Vec<String>, SkmError> {
-        move_bundle_meta(store, old_name, new_name, new_name)?;
+    let run = (|| -> Result<Vec<String>, SkmError> {
+        match reg.kind {
+            PackKind::Remote => {
+                for id in &skill_ids {
+                    let new_id = remap_skill_id(old_name, new_name, id);
+                    if move_library_symlink(store, id, &new_id)? {
+                        moved_symlinks.push((id.clone(), new_id.clone()));
+                    }
+                    if let Some(old_content) = move_meta_with_alias(store, id, &new_id, new_name)? {
+                        moved_metas.push((id.clone(), new_id, old_content));
+                    }
+                }
+            }
+            PackKind::Local => {
+                if old_root.is_dir() {
+                    if new_root.exists() {
+                        return Err(SkmError::DestinationExists(new_root.clone()));
+                    }
+                    if let Some(parent) = new_root.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    fs::rename(&old_root, &new_root)?;
+                    local_dir_moved = true;
+                }
+                for id in &skill_ids {
+                    if id == old_name {
+                        continue;
+                    }
+                    let new_id = remap_skill_id(old_name, new_name, id);
+                    if let Some(old_content) = move_meta_with_alias(store, id, &new_id, new_name)? {
+                        moved_metas.push((id.clone(), new_id, old_content));
+                    }
+                }
+            }
+        }
 
-        let mut updated = reg;
+        if let Some(old_content) = move_meta_with_alias(store, old_name, new_name, new_name)? {
+            moved_metas.push((old_name.to_string(), new_name.to_string(), old_content));
+        }
+
+        let mut updated = reg.clone();
         updated.name = new_name.to_string();
         updated.updated_at = jiff::Timestamp::now().to_string();
         write_pack(store, &updated)?;
+        wrote_new_pack = true;
         delete_pack_registry(store, old_name)?;
+        deleted_old_pack = true;
 
         let disabled = read_disabled_ids(store)?;
+        prev_disabled = Some(disabled.iter().cloned().collect());
         let mut remapped_disabled: Vec<String> = disabled
             .into_iter()
             .map(|id| remap_skill_id(old_name, new_name, &id))
@@ -64,19 +103,41 @@ pub fn rename_pack(
         write_disabled_ids(store, &remapped_disabled)?;
 
         let profiles = rename_pack_prefix_in_profiles(store, old_name, new_name)?;
+        renamed_profiles = true;
         rebuild_from_store(store)?;
         Ok(profiles)
     })();
 
-    let profiles = match finish {
+    let profiles = match run {
         Ok(profiles) => profiles,
         Err(err) => {
-            if new_root.is_dir() && !old_root.exists() {
+            if renamed_profiles {
+                let _ = rename_pack_prefix_in_profiles(store, new_name, old_name);
+            }
+            if let Some(orig_disabled) = prev_disabled {
+                let _ = write_disabled_ids(store, &orig_disabled);
+            }
+            if deleted_old_pack {
+                let _ = write_pack(store, &reg);
+            }
+            if wrote_new_pack {
+                let _ = delete_pack_registry(store, new_name);
+            }
+            for (old_id, new_id, old_content) in moved_metas.into_iter().rev() {
+                let _ = write_meta(store, &old_id, &old_content);
+                let _ = remove_skill_meta(store, &new_id);
+            }
+            for (old_id, new_id) in moved_symlinks.into_iter().rev() {
+                let _ = move_library_symlink(store, &new_id, &old_id);
+            }
+            if local_dir_moved && new_root.is_dir() && !old_root.exists() {
                 let _ = fs::rename(&new_root, &old_root);
             }
             return Err(err);
         }
     };
+
+    prune_empty_meta_dir(store, old_name);
 
     progress::step(format!(
         "renamed pack `{old_name}` → `{new_name}` ({} skill(s))",
@@ -87,56 +148,6 @@ pub fn rename_pack(
     }
 
     Ok(profiles)
-}
-
-fn rename_remote_library(
-    store: &StorePaths,
-    old_name: &str,
-    new_name: &str,
-    skill_ids: &[String],
-    new_alias: &str,
-) -> Result<(), SkmError> {
-    for id in skill_ids {
-        let new_id = remap_skill_id(old_name, new_name, id);
-        move_library_symlink(store, id, &new_id)?;
-        move_skill_meta(store, id, &new_id, new_alias)?;
-    }
-    Ok(())
-}
-
-fn rename_local_library(
-    store: &StorePaths,
-    old_name: &str,
-    new_name: &str,
-    skill_ids: &[String],
-) -> Result<(), SkmError> {
-    let old_root = store.skill_dir(old_name);
-    let new_root = store.skill_dir(new_name);
-    if old_root.is_dir() {
-        if new_root.exists() {
-            return Err(SkmError::DestinationExists(new_root));
-        }
-        if let Some(parent) = new_root.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::rename(&old_root, &new_root)?;
-    }
-
-    for id in skill_ids {
-        let new_id = remap_skill_id(old_name, new_name, id);
-        if id == old_name {
-            continue;
-        }
-        let old_meta = store.meta_file(id);
-        if old_meta.is_file() {
-            let content = fs::read_to_string(&old_meta)?;
-            let mut meta: SkillMeta = toml::from_str(&content)?;
-            meta.repo_name = Some(new_name.to_string());
-            write_meta(store, &new_id, &toml::to_string_pretty(&meta)?)?;
-            remove_skill_meta(store, id)?;
-        }
-    }
-    Ok(())
 }
 
 fn remap_skill_id(old_name: &str, new_name: &str, id: &str) -> String {
@@ -151,10 +162,10 @@ fn remap_skill_id(old_name: &str, new_name: &str, id: &str) -> String {
     }
 }
 
-fn move_library_symlink(store: &StorePaths, old_id: &str, new_id: &str) -> Result<(), SkmError> {
+fn move_library_symlink(store: &StorePaths, old_id: &str, new_id: &str) -> Result<bool, SkmError> {
     let old_path = store.skill_dir(old_id);
     if !old_path.is_symlink() {
-        return Ok(());
+        return Ok(false);
     }
     let target = fs::read_link(&old_path)?;
     let new_path = store.skill_dir(new_id);
@@ -173,43 +184,36 @@ fn move_library_symlink(store: &StorePaths, old_id: &str, new_id: &str) -> Resul
     }
     fs::remove_file(&old_path)?;
     prune_empty_parents(store, &old_path);
-    Ok(())
+    Ok(true)
 }
 
-fn move_skill_meta(
+fn move_meta_with_alias(
     store: &StorePaths,
     old_id: &str,
     new_id: &str,
     new_alias: &str,
-) -> Result<(), SkmError> {
+) -> Result<Option<String>, SkmError> {
     let old_meta = store.meta_file(old_id);
     if !old_meta.is_file() {
-        return Ok(());
+        return Ok(None);
     }
-    let content = fs::read_to_string(&old_meta)?;
-    let mut meta: SkillMeta = toml::from_str(&content)?;
+    let old_content = fs::read_to_string(&old_meta)?;
+    let mut meta: SkillMeta = toml::from_str(&old_content)?;
     meta.repo_name = Some(new_alias.to_string());
     write_meta(store, new_id, &toml::to_string_pretty(&meta)?)?;
     remove_skill_meta(store, old_id)?;
-    Ok(())
+    Ok(Some(old_content))
 }
 
-fn move_bundle_meta(
-    store: &StorePaths,
-    old_name: &str,
-    new_name: &str,
-    new_alias: &str,
-) -> Result<(), SkmError> {
-    let old_path = store.meta_file(old_name);
-    if !old_path.is_file() {
-        return Ok(());
+fn prune_empty_meta_dir(store: &StorePaths, pack_name: &str) {
+    let meta_dir = store.meta_dir().join(pack_name);
+    if meta_dir.is_dir()
+        && fs::read_dir(&meta_dir)
+            .ok()
+            .is_some_and(|mut entries| entries.next().is_none())
+    {
+        let _ = fs::remove_dir(&meta_dir);
     }
-    let content = fs::read_to_string(&old_path)?;
-    let mut meta: SkillMeta = toml::from_str(&content)?;
-    meta.repo_name = Some(new_alias.to_string());
-    write_meta(store, new_name, &toml::to_string_pretty(&meta)?)?;
-    remove_skill_meta(store, old_name)?;
-    Ok(())
 }
 
 fn prune_empty_parents(store: &StorePaths, start: &Path) {

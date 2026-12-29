@@ -41,12 +41,6 @@ pub fn remove_pack(store: &StorePaths, name: &str, force: bool) -> Result<Vec<St
         if pack.is_remote() {
             message.push_str(" The git checkout is removed too.");
         }
-        if !refs.is_empty() {
-            message.push_str(&format!(
-                "\nProfiles still reference skills under this pack: {}",
-                refs.join(", ")
-            ));
-        }
         match Confirm::new()
             .with_prompt(message)
             .default(false)

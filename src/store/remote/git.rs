@@ -41,10 +41,13 @@ pub fn validate_git_ref(git_ref: &str) -> Result<(), SkmError> {
 }
 
 pub fn git_available() -> bool {
-    Command::new("git")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success())
+    static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        Command::new("git")
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    })
 }
 
 pub fn require_git() -> Result<(), SkmError> {

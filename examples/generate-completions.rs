@@ -15,7 +15,7 @@ fn main() -> Result<(), Error> {
     cmd = cmd.name("skm");
 
     generate_to(Bash, &mut cmd, "skm", &out_dir)?;
-    generate_to(Zsh, &mut cmd, "_skm", &out_dir)?;
+    generate_to(Zsh, &mut cmd, "skm", &out_dir)?;
     generate_to(Fish, &mut cmd, "skm", &out_dir)?;
 
     eprintln!("wrote completions to {}", out_dir.display());

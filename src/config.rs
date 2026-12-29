@@ -325,7 +325,7 @@ pub fn resolve_store_root(cli_store: Option<&Path>) -> Result<PathBuf, SkmError>
             return Ok(expand_tilde(Path::new(&env)));
         }
     }
-    if let Some(config) = try_read_app_config() {
+    if let Some(config) = try_read_app_config()? {
         return Ok(expand_tilde(&app_store_path(&config)));
     }
     default_store_root()

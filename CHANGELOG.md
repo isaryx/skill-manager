@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1](https://github.com/isaryx/skill-manager/releases/tag/v0.9.1) - 2026-12-29
+
+### Added
+
+- **`AGENTS.md` and `docs/DEPLOY.md`** — concise agent guide and release/deployment checklist (linked from `README.md`), including downstream Homebrew tap instructions.
+
+### Changed
+
+- **GitHub workflows** — renamed `ci.yml` (`CI`) to `pr-checks.yml` (`PR Checks`) with `verify (<os>)` job naming; added `concurrency` and `timeout-minutes` across `pr-checks.yml` and `release.yml`; upgraded `actions/checkout@v6`, `actions/upload-artifact@v6` (7-day retention), and `actions/download-artifact@v7`; hardened `verify-tag` with SemVer, `origin/master` ancestry, and dated `CHANGELOG.md` checks; passed dynamic matrix values through `env:`; and added a `$GITHUB_STEP_SUMMARY` checksum block on release publish.
+
+### Fixed
+
+- **macOS CI `shellcheck` failure** — ran `shellcheck` only on the Linux runner where it is installed (`bash -n`, parity diff, `install.sh`, and `check-update.sh` checks continue on both OSes).
+- **`check-update.sh` CI `SIGPIPE` flake** — captured JSON output to `/tmp/check-update-current.json` before running `grep -q` under `pipefail`.
+
 ## [0.9.0](https://github.com/isaryx/skill-manager/releases/tag/v0.9.0) - 2026-12-29
 
 ### Added

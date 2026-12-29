@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -16,23 +20,47 @@ jobs:
   verify-tag:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - name: Verify tag matches Cargo.toml version
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Validate release tag, branch ancestry, version, and changelog
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
         shell: bash
         run: |
-          tag_version="${GITHUB_REF_NAME#v}"
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Release tag must match vMAJOR.MINOR.PATCH[-prerelease] (got ${RELEASE_TAG})"
+            exit 1
+          fi
+
+          git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master
+          target_sha=$(git rev-parse --verify "HEAD^{commit}")
+          if ! git merge-base --is-ancestor "$target_sha" refs/remotes/origin/master; then
+            echo "::error::Release tag ${RELEASE_TAG} must point to a commit on master. Merge into master first."
+            exit 1
+          fi
+
+          tag_version="${RELEASE_TAG#v}"
           cargo_version="$(awk -F\" '/^version = / { print $2; exit }' Cargo.toml)"
           if [[ "$tag_version" != "$cargo_version" ]]; then
-            echo "error: tag ${GITHUB_REF_NAME} does not match Cargo.toml version ${cargo_version}" >&2
+            echo "::error::Tag ${RELEASE_TAG} does not match Cargo.toml version ${cargo_version}"
+            exit 1
+          fi
+
+          escaped_version="${tag_version//./\\.}"
+          if ! grep -Eq "^## \\[${escaped_version}\\].* - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md; then
+            echo "::error::Add a dated CHANGELOG.md entry for ${tag_version} before releasing."
             exit 1
           fi
 
   build:
-    name: ${{ matrix.slug }}
+    name: build (${{ matrix.slug }})
     needs: verify-tag
     if: ${{ !cancelled() && (needs.verify-tag.result == 'success' || needs.verify-tag.result == 'skipped') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -50,8 +78,12 @@ jobs:
             slug: linux-x86_64
             os: ubuntu-latest
 
+    env:
+      TARGET: ${{ matrix.target }}
+      SLUG: ${{ matrix.slug }}
+
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -75,45 +107,48 @@ jobs:
           EOF
 
       - name: Build release binary
-        run: cargo build --release --locked --target ${{ matrix.target }}
+        run: cargo build --release --locked --target "$TARGET"
 
       - name: Smoke test native binary
         if: matrix.target != 'aarch64-unknown-linux-gnu'
         shell: bash
-        run: |
-          ./target/${{ matrix.target }}/release/skm --version
+        run: ./target/"$TARGET"/release/skm --version
 
       - name: Package archive
+        env:
+          REF_NAME: ${{ github.ref_name }}
         shell: bash
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          if [[ "$version" == "$GITHUB_REF_NAME" ]]; then
+          version="${REF_NAME#v}"
+          if [[ "$version" == "$REF_NAME" ]]; then
             version="$(awk -F\" '/^version = / { print $2; exit }' Cargo.toml)"
           fi
 
-          name="skm-${version}-${{ matrix.slug }}"
+          name="skm-${version}-${SLUG}"
           mkdir -p dist
-          cp "target/${{ matrix.target }}/release/skm" dist/skm
+          cp "target/${TARGET}/release/skm" dist/skm
           chmod +x dist/skm
 
           export COPYFILE_DISABLE=1
           tar -czf "${name}.tar.gz" -C dist skm
           echo "ARCHIVE=${name}.tar.gz" >> "$GITHUB_ENV"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ env.ARCHIVE }}
           path: ${{ env.ARCHIVE }}
           if-no-files-found: error
+          retention-days: 7
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: dist
           merge-multiple: true
@@ -128,3 +163,15 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+
+      - name: Record release summary
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          {
+            echo "### Published \`${RELEASE_TAG}\`"
+            echo ""
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

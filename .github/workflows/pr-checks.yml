@@ -1,25 +1,31 @@
-name: CI
+name: PR Checks
 
 on:
+  pull_request:
   push:
     branches: [master, main]
-  pull_request:
-
-env:
-  CARGO_TERM_COLOR: always
 
 permissions:
   contents: read
 
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  test:
+  verify:
+    name: verify (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -60,16 +66,18 @@ jobs:
           set -e
           [[ "$update_code" -eq 1 ]]
           grep -q '"update_available":true' /tmp/check-update-outdated.json
-          bash scripts/check-update.sh --json --current "$version" --latest "$version" | grep -q '"update_available":false'
+          bash scripts/check-update.sh --json --current "$version" --latest "$version" >/tmp/check-update-current.json
+          grep -q '"update_available":false' /tmp/check-update-current.json
           bash scripts/check-update.sh --current 99.0.0 --latest "$version"
 
   audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       checks: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: rustsec/audit-check@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}

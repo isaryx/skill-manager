@@ -1,6 +1,6 @@
 # Spec: `skm`
 
-**Version:** 0.8.0 · Architecture: [DESIGN.md](DESIGN.md)
+**Version:** 0.9.0 · Architecture: [DESIGN.md](DESIGN.md)
 
 CLI for managing AI agent skills: one library, named profiles, symlink-based installs.
 
@@ -15,7 +15,7 @@ Global flags:
 | `--verbose` / `-v` | Debug logs on stderr |
 | `--store <path>` | Override store (`SKM_STORE`) |
 | `--json` | **Only** `status`, `ls`, `search`, `skill ls`, `skill validate`, `doctor`, `pack ls` — otherwise exit 2 |
-| `--dry-run` | **Only** `sync`, `pack pull`, `add-profile`, `remove-profile`, `skill rm`, `destroy` — preview; no writes |
+| `--dry-run` | **Only** `sync`, `pack pull`, `pack rm`, `add-profile`, `remove-profile`, `skill rm`, `destroy` — preview; no writes |
 | `--color auto\|always\|never` | Human output styling (`auto` respects `NO_COLOR`) |
 
 `--dry-run` and `--json` cannot be combined.
@@ -23,7 +23,7 @@ Global flags:
 Many commands accept `--user` / `-u` for `~/.skm.toml`.
 
 ```bash
-skm init [--agent AGENT]... [--force] [--accept-existing-skills]
+skm init [--agent AGENT]... [--force] [--accept-existing-skills] [--user]
 skm pack import <dir> [--copy | --move] [--as NAME] [--pack NAME] [--strict]
 skm pack add <ref> [--pack NAME] [--pin REF] [--strict]
 skm pack pull [name]
@@ -31,7 +31,7 @@ skm pack browse [--strict]
 skm pack ls [--json]
 skm pack show <name>
 skm pack rename <old> <new>
-skm pack rm <name> [--force]
+skm pack rm <name> [--force] [--dry-run]
 skm pack pin <name> [ref] [--clear]
 
 skm profile setup|extend|ls|show [--tree]|rm <name>
@@ -46,6 +46,7 @@ skm use-agents
 skm add-agent <agent>
 skm remove-agent <agent>
 skm destroy [--force]
+skm freeze [-o|--output <path>] [--user]
 skm sync [--strict]
 skm status
 skm scan
@@ -387,7 +388,7 @@ Rebuilds `index.db` from every on-disk skill, including disabled ones. Stores th
 
 ### `skm search`
 
-Searches the index, not the live files. All query terms must match case-insensitively in the skill ID or description. Human output is one row per hit: id, enabled/disabled, comma-separated profile names (`-` if none), and a truncated description. `--json` emits `[{ "id", "enabled", "profiles", "description" }]` with the full description. Re-run `skm scan` (or any command that rebuilds the index, such as `pack import` / `sync`) after editing `SKILL.md`.
+Searches the index, not the live files. All query terms must match case-insensitively in the skill ID or description. Human output is one row per hit: id, enabled/disabled, comma-separated profile names (`-` if none), and a truncated description. `--json` emits `{ "results": [{ "id", "enabled", "profiles", "description" }] }` with the full description. Re-run `skm scan` (or any command that rebuilds the index, such as `pack import` / `sync`) after editing `SKILL.md`.
 
 ### `skm doctor`
 
@@ -553,7 +554,7 @@ Per-skill `.skm/meta/<pack>/<skill>.toml`: same fields plus `synced_at` (updated
 ### `pack add` behavior
 
 1. `owner/repo` → `https://github.com/owner/repo.git`; other HTTPS/SSH/`file://`/paths pass through.
-2. Re-adding an already registered URL prints the existing pack's skills and exits 0; conflicting `--pack` names are rejected (exit 2).
+2. Re-adding an already registered URL prints the existing pack's skills and exits 0; conflicting `--pack` or `--pin` flags are rejected (exit 2).
 3. `git clone` into a staging directory → rename into place → discover → write registry + meta → library symlinks → rebuild index. No profile or agent changes. Stored URLs redact userinfo, and git runs with `GIT_TERMINAL_PROMPT=0`, `-c protocol.ext.allow=never`, and `GIT_ALLOW_PROTOCOL=https:http:ssh:git:file`.
 4. Clone failure rolls back staging/checkout without removing a pre-existing checkout (exit 1). Zero skills: exit 0 with warning; registry kept.
 
@@ -588,4 +589,4 @@ TTY required. Fetches `https://skills.sh/api/skills` (JSON); on failure scrapes 
 ## Deferred
 
 - **Later:** Windows release binary
-- **Later:** Tier 2 agents, skill groups, `skm freeze`, variants (`skm fork`), `skm init --user`, copy-mode placements and copy-mode remote import
+- **Later:** Tier 2 agents, skill groups, variants (`skm fork`), copy-mode placements and copy-mode remote import

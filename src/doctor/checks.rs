@@ -768,13 +768,9 @@ pub fn check_remotes(store: &StorePaths) -> Result<Vec<Issue>, SkmError> {
             if !link.is_symlink() {
                 continue;
             }
-            let target = fs::read_link(&link)?;
-            let skill_path = if target.is_absolute() {
-                target
-            } else {
-                link.parent().unwrap_or(store.root()).join(target)
+            let Some(skill_path) = resolve_link_target(&link) else {
+                continue;
             };
-            let skill_path = fs::canonicalize(&skill_path).unwrap_or(skill_path);
             if !skill_path.starts_with(&checkout) {
                 continue;
             }

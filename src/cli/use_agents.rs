@@ -118,7 +118,7 @@ fn apply_target_agents(
             .map_err(|e| e.op("updating local git exclude"))?;
     }
 
-    println!("target agents: {}", chosen.join(", "));
+    progress::step(format!("target agents: {}", chosen.join(", ")));
 
     Ok(())
 }

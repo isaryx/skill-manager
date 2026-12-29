@@ -43,6 +43,29 @@ pub struct LsJson {
     pub profiles: Option<Vec<String>>,
 }
 
+#[derive(Debug, Serialize)]
+pub struct SearchJson<T: Serialize> {
+    pub results: Vec<T>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PackJson {
+    pub name: String,
+    pub kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skills_root: Option<String>,
+    pub skill_count: usize,
+    pub updated_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pin: Option<String>,
+}
+
 pub fn write_json<T: Serialize>(value: &T) -> Result<(), SkmError> {
     let line = serde_json::to_string(value)
         .map_err(|e| SkmError::Usage(format!("failed to encode JSON: {e}")))?;

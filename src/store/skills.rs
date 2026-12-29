@@ -30,6 +30,15 @@ pub fn read_disabled_ids(store: &StorePaths) -> Result<HashSet<String>, SkmError
             path: path.clone(),
             message: format!("invalid disabled skills file: {e}"),
         })?;
+    if file.version != DISABLED_VERSION {
+        return Err(SkmError::InvalidStore {
+            path,
+            message: format!(
+                "unsupported disabled skills file version {} (expected {})",
+                file.version, DISABLED_VERSION
+            ),
+        });
+    }
 
     Ok(file.ids.into_iter().collect())
 }

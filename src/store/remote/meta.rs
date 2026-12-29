@@ -70,7 +70,32 @@ pub fn record_all_remote_skill_syncs(
     store: &StorePaths,
     mode: RemoteSyncRecord,
 ) -> Result<(), SkmError> {
+    record_remote_skill_syncs_filtered(store, mode, None)
+}
+
+/// Record sync metadata only for remote packs present in `active_packs`.
+pub fn record_active_remote_skill_syncs(
+    store: &StorePaths,
+    mode: RemoteSyncRecord,
+    active_packs: &std::collections::HashSet<&str>,
+) -> Result<(), SkmError> {
+    if active_packs.is_empty() {
+        return Ok(());
+    }
+    record_remote_skill_syncs_filtered(store, mode, Some(active_packs))
+}
+
+fn record_remote_skill_syncs_filtered(
+    store: &StorePaths,
+    mode: RemoteSyncRecord,
+    active_packs: Option<&std::collections::HashSet<&str>>,
+) -> Result<(), SkmError> {
     for reg in list_repos(store)? {
+        if let Some(packs) = active_packs {
+            if !packs.contains(reg.name.as_str()) {
+                continue;
+            }
+        }
         let checkout = safe_checkout_path(store, &reg)?;
         if !checkout.is_dir() {
             continue;

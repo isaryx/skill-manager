@@ -8,7 +8,7 @@ use crate::adapters::{
 use crate::cli::{unique_agent_ids, Agent};
 use crate::config::{
     default_setup, default_store_root, expand_tilde, project_setup_path, read_app_config,
-    try_read_app_config, write_app_config, write_setup,
+    try_read_app_config, user_setup_path, write_app_config, write_setup,
 };
 use crate::error::SkmError;
 use crate::progress::{self, display_path};
@@ -20,21 +20,31 @@ pub fn run_init(
     agents: &[Agent],
     force: bool,
     accept_existing_skills: bool,
+    user: bool,
 ) -> Result<(), SkmError> {
     let cwd = env::current_dir()?;
-    let setup_path = project_setup_path(&cwd);
+    let level = if user {
+        SetupLevel::User
+    } else {
+        SetupLevel::Project
+    };
+    let setup_path = if user {
+        user_setup_path()?
+    } else {
+        project_setup_path(&cwd)
+    };
     if setup_path.is_file() && !force {
         return Err(SkmError::SetupExists(setup_path));
     }
 
-    let agents = resolve_init_agents(agents, &cwd)?;
+    let agents = resolve_init_agents(agents, level, &cwd)?;
     let (store_path, from_interactive_pick) = resolve_store_location(cli_store)?;
 
     progress::step(format!(
         "validating skills directories for {}",
         agents.join(", ")
     ));
-    confirm_agent_skills_dirs_if_nonempty(&agents, &cwd, accept_existing_skills)?;
+    confirm_agent_skills_dirs_if_nonempty(&agents, level, &cwd, accept_existing_skills)?;
 
     let store_state =
         inspect_store_path(&store_path).map_err(|e| e.op("inspecting skill store"))?;
@@ -81,7 +91,7 @@ pub fn run_init(
         write_app_config(store.root())?;
     }
 
-    progress::step("writing .skm.toml");
+    progress::step(format!("writing {}", display_path(&setup_path)));
     let setup = if setup_path.is_file() && force {
         match crate::config::read_setup_raw(&setup_path) {
             Ok(mut existing) => {
@@ -133,9 +143,13 @@ fn should_write_app_config(explicit: bool) -> Result<bool, SkmError> {
 /// The agents to place into: whatever `--agent` named, or an interactive pick.
 ///
 /// `--agent` repeats, so duplicates are dropped here rather than written to the config.
-fn resolve_init_agents(agents: &[Agent], cwd: &Path) -> Result<Vec<String>, SkmError> {
+fn resolve_init_agents(
+    agents: &[Agent],
+    level: SetupLevel,
+    cwd: &Path,
+) -> Result<Vec<String>, SkmError> {
     if agents.is_empty() {
-        return interactive_select_agents(&[], SetupLevel::Project, cwd);
+        return interactive_select_agents(&[], level, cwd);
     }
 
     unique_agent_ids(agents)

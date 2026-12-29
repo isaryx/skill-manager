@@ -60,6 +60,15 @@ pub fn read_app_config() -> Result<AppConfig, SkmError> {
         path: path.clone(),
         message: e.to_string(),
     })?;
+    if config.version != APP_CONFIG_VERSION {
+        return Err(SkmError::InvalidAppConfig {
+            path,
+            message: format!(
+                "unsupported app config version {} (expected {})",
+                config.version, APP_CONFIG_VERSION
+            ),
+        });
+    }
     Ok(config)
 }
 

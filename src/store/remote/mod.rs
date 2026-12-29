@@ -11,8 +11,8 @@ pub mod update;
 pub mod url;
 
 pub use meta::{
-    record_all_remote_skill_syncs, record_remote_skill_sync, remove_remote_skill_meta,
-    RemoteSyncRecord,
+    record_active_remote_skill_syncs, record_all_remote_skill_syncs, record_remote_skill_sync,
+    remove_remote_skill_meta, RemoteSyncRecord,
 };
 pub use paths::{checkout_path, checkout_path_for_reg};
 pub use pin::{clear_repo_pin, set_repo_pin, show_repo_pin};

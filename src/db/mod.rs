@@ -15,8 +15,6 @@ pub struct SkillRow {
     pub name: String,
     pub source_type: String,
     pub source_path: Option<String>,
-    pub kind: String,
-    pub sha: Option<String>,
     pub hash: String,
     pub description: String,
     pub enabled: bool,
@@ -134,14 +132,12 @@ fn rebuild_from_store_with(
         let enabled = !disabled.contains(id);
 
         tx.execute(
-            "INSERT INTO skills (id, name, source_type, source_path, kind, sha, hash, description, enabled) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO skills (id, name, source_type, source_path, hash, description, enabled) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 id,
                 leaf_name,
                 source_type,
                 source_path,
-                "pool",
-                None::<String>,
                 hash,
                 description,
                 enabled
@@ -153,8 +149,9 @@ fn rebuild_from_store_with(
     Ok(())
 }
 
-const LIST_SKILLS_SQL: &str = "SELECT id, name, source_type, source_path, kind, sha, hash, description, enabled FROM skills WHERE enabled = 1 ORDER BY id";
-const SEARCH_SKILLS_SQL: &str = "SELECT id, name, source_type, source_path, kind, sha, hash, description, enabled FROM skills ORDER BY id";
+const LIST_SKILLS_SQL: &str = "SELECT id, name, source_type, source_path, hash, description, enabled FROM skills WHERE enabled = 1 ORDER BY id";
+const SEARCH_SKILLS_SQL: &str =
+    "SELECT id, name, source_type, source_path, hash, description, enabled FROM skills ORDER BY id";
 
 fn skill_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SkillRow> {
     Ok(SkillRow {
@@ -162,11 +159,9 @@ fn skill_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SkillRow> {
         name: row.get(1)?,
         source_type: row.get(2)?,
         source_path: row.get(3)?,
-        kind: row.get(4)?,
-        sha: row.get(5)?,
-        hash: row.get(6)?,
-        description: row.get(7)?,
-        enabled: row.get(8)?,
+        hash: row.get(4)?,
+        description: row.get(5)?,
+        enabled: row.get(6)?,
     })
 }
 

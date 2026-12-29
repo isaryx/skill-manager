@@ -42,7 +42,7 @@ pub fn run_search(store: &StorePaths, terms: &[String], json: bool) -> Result<()
         .collect();
 
     if json {
-        return super::output::write_json(&results);
+        return super::output::write_json(&super::output::SearchJson { results });
     }
 
     if results.is_empty() {

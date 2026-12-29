@@ -1,6 +1,6 @@
 # Design
 
-**CLI:** `skm` · **Version:** 0.8.0 · User behavior: [SPEC.md](SPEC.md)
+**CLI:** `skm` · **Version:** 0.9.0 · User behavior: [SPEC.md](SPEC.md)
 
 Contributor-facing architecture. CLI conventions: [../guides/cli-guidelines.md](../guides/cli-guidelines.md).
 
@@ -376,6 +376,7 @@ Two invariants worth keeping when touching `sync/exclude.rs`:
 | 0.7.0 | Shipped | Pack CLI (`skm pack …`), `.skm/packs/` registry, default `pack import` copy, `sync` without pull |
 | 0.7.1–0.7.3 | Shipped | Remote checkout separation, `antigravity` agent, fixes and polish |
 | 0.8.0 | Shipped | Security hardening, dependency updates (`serde-saphyr`, `jiff`, `rusqlite 0.41`), read-only doctor/validate, test suite hardening |
+| 0.9.0 | Shipped | Breaking contract cleanup (`search --json`, exit codes), `skm init --user`, `skm freeze`, `pack rm --dry-run`, EXDEV move fallback, active-only remote sync, TOML version checks, drop unused DB columns |
 | Later | — | Windows binary, Tier 2 agents, `freeze`, variants, skill groups |
 
 ---

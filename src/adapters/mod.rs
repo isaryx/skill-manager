@@ -172,11 +172,12 @@ pub fn resolve_target_dirs(
 /// only mentioned once.
 pub fn confirm_agent_skills_dirs_if_nonempty(
     agents: &[String],
+    level: SetupLevel,
     project_root: &Path,
     accept_existing: bool,
 ) -> Result<(), SkmError> {
     let mut occupied = Vec::new();
-    for target in resolve_target_dirs(agents, SetupLevel::Project, project_root)? {
+    for target in resolve_target_dirs(agents, level, project_root)? {
         if !target.dir.is_dir() {
             continue;
         }

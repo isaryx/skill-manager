@@ -137,6 +137,15 @@ impl PackRegistration {
     pub fn validate(&self, path: &Path) -> Result<(), SkmError> {
         use crate::util::validate_store_entry_name;
 
+        if self.version != PACK_VERSION {
+            return Err(Self::invalid(
+                path,
+                format!(
+                    "unsupported pack version {} (expected {})",
+                    self.version, PACK_VERSION
+                ),
+            ));
+        }
         validate_store_entry_name(&self.name)?;
         match self.kind {
             PackKind::Local => {
@@ -273,6 +282,15 @@ pub fn read_setup_raw(path: &Path) -> Result<SetupFile, SkmError> {
         path: path.to_path_buf(),
         message: e.to_string(),
     })?;
+    if setup.version != SETUP_VERSION {
+        return Err(SkmError::InvalidSetup {
+            path: path.to_path_buf(),
+            message: format!(
+                "unsupported setup version {} (expected {})",
+                setup.version, SETUP_VERSION
+            ),
+        });
+    }
     Ok(setup)
 }
 

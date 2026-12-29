@@ -98,12 +98,14 @@ fn search_json_is_structured_and_scan_refreshes_descriptions() {
     let rows: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
         rows,
-        serde_json::json!([{
-            "id": "docs",
-            "enabled": true,
-            "profiles": [],
-            "description": "Updated release notes helper"
-        }])
+        serde_json::json!({
+            "results": [{
+                "id": "docs",
+                "enabled": true,
+                "profiles": [],
+                "description": "Updated release notes helper"
+            }]
+        })
     );
 }
 

@@ -26,8 +26,8 @@ use crate::cli::pack::{
 };
 use crate::cli::sync as sync_cmd;
 use crate::cli::{
-    destroy, doctor::run_doctor, init, ls, profile, scan, search, skill, status, use_agents,
-    use_cmd, Commands, PackAction, ProfileAction, SkillAction,
+    destroy, doctor::run_doctor, freeze, init, ls, profile, scan, search, skill, status,
+    use_agents, use_cmd, Commands, PackAction, ProfileAction, SkillAction,
 };
 use crate::config::resolve_store_root;
 use crate::store::StorePaths;
@@ -53,8 +53,15 @@ pub fn run(cli: Cli) -> Result<i32, SkmError> {
             agent,
             force,
             accept_existing_skills,
+            user,
         } => {
-            init::run_init(cli.store.as_deref(), &agent, force, accept_existing_skills)?;
+            init::run_init(
+                cli.store.as_deref(),
+                &agent,
+                force,
+                accept_existing_skills,
+                user,
+            )?;
             0
         }
         Commands::Profile { action } => {
@@ -137,6 +144,10 @@ pub fn run(cli: Cli) -> Result<i32, SkmError> {
             0
         }
         Commands::Doctor { user } => run_doctor(&store, user, json)?,
+        Commands::Freeze { output, user } => {
+            freeze::run_freeze(&store, &output, user)?;
+            0
+        }
         Commands::Pack { action } => {
             match action {
                 PackAction::Import {
@@ -163,7 +174,7 @@ pub fn run(cli: Cli) -> Result<i32, SkmError> {
                 PackAction::Rename { old_name, new_name } => {
                     run_pack_rename(&store, &old_name, &new_name)?
                 }
-                PackAction::Rm { name, force } => run_pack_rm(&store, &name, force)?,
+                PackAction::Rm { name, force } => run_pack_rm(&store, &name, force, dry_run)?,
             }
             0
         }
@@ -186,7 +197,7 @@ fn validate_global_flags(cli: &Cli) -> Result<(), SkmError> {
     }
     if cli.dry_run && !supports_dry_run(&cli.command) {
         return Err(SkmError::Usage(
-            "--dry-run is only supported for sync, pack pull, add-profile, remove-profile, skill rm, and destroy"
+            "--dry-run is only supported for sync, pack pull, pack rm, add-profile, remove-profile, skill rm, and destroy"
                 .into(),
         ));
     }
@@ -228,7 +239,7 @@ fn supports_dry_run(command: &Commands) -> bool {
     ) || matches!(
         command,
         Commands::Pack {
-            action: PackAction::Pull { .. },
+            action: PackAction::Pull { .. } | PackAction::Rm { .. },
         }
     )
 }

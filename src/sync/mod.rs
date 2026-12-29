@@ -206,9 +206,16 @@ pub fn reconcile_with_setup(
         }
     }
 
-    crate::store::remote::record_all_remote_skill_syncs(
+    let active_packs: HashSet<&str> = placements
+        .iter()
+        .map(|p| {
+            crate::util::skill_id::id_first_segment(&p.store_id).unwrap_or(p.store_id.as_str())
+        })
+        .collect();
+    crate::store::remote::record_active_remote_skill_syncs(
         store,
         crate::store::remote::RemoteSyncRecord::AfterReconcile,
+        &active_packs,
     )
     .map_err(|e| e.op("recording remote skill sync metadata"))?;
 

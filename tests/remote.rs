@@ -155,10 +155,22 @@ fn pack_add_reports_existing_alias_when_url_already_registered() {
             "fixture-b",
         ])
         .assert()
-        .success()
+        .code(2)
         .stderr(predicate::str::contains(
-            "already registered as pack `fixture-a`",
+            "URL already registered as \"fixture-a\"",
         ));
+
+    with_env(home.path(), store.path())
+        .args([
+            "pack",
+            "add",
+            fixture.path().to_str().unwrap(),
+            "--pin",
+            "other-branch",
+        ])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("already registered with pin"));
 }
 
 #[test]

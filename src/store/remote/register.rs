@@ -34,15 +34,29 @@ pub fn register_repo(
     let url = resolve_url(ref_str)?;
     let stored_url = redact_url_userinfo(&url);
     if let Some(existing) = find_remote_by_url(store, &url)? {
+        if let Some(requested_pack) = name_override {
+            if requested_pack != existing.name {
+                return Err(SkmError::RepoUrlAlreadyRegistered {
+                    url: stored_url,
+                    existing_name: existing.name,
+                });
+            }
+        }
+        if let Some(requested_pin) = pin {
+            if existing.pin.as_deref() != Some(requested_pin) {
+                return Err(SkmError::Usage(format!(
+                    "remote `{}` is already registered with pin `{}`; run `skm pack pin {} {requested_pin}` to change it",
+                    existing.name,
+                    existing.pin.as_deref().unwrap_or("default branch"),
+                    existing.name
+                )));
+            }
+        }
         progress::step(format!(
             "remote already registered as pack `{}`",
             existing.name
         ));
-        let ids = collect_repo_library_links(store, &existing.name)?;
-        for id in &ids {
-            println!("{id}");
-        }
-        return Ok(ids);
+        return collect_repo_library_links(store, &existing.name);
     }
 
     let default_alias = name_from_url(ref_str)?;
@@ -165,9 +179,6 @@ pub fn register_repo(
         progress::warn(format!("no skills linked from pack `{alias}`"));
     }
 
-    for id in &installed {
-        println!("{id}");
-    }
     Ok(installed)
 }
 

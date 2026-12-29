@@ -6,6 +6,7 @@ use crate::color::ColorWhen;
 pub mod agent;
 pub mod destroy;
 pub mod doctor;
+pub mod freeze;
 pub mod help;
 pub mod import;
 pub mod init;
@@ -49,7 +50,7 @@ pub fn cli_command() -> clap::Command {
                        Select the store with SKM_STORE or --store.\n  \
                        --json works with `status`, `ls`, `search`, `skill ls`, `skill validate`, \
                        `doctor`, and `pack ls`; data goes to stdout, progress and errors to stderr.\n  \
-                       --dry-run works with `sync`, `pack pull`, `add-profile`, `remove-profile`, `skill rm`, \
+                       --dry-run works with `sync`, `pack pull`, `pack rm`, `add-profile`, `remove-profile`, `skill rm`, \
                        and `destroy`.\n  \
                        Exit codes: 0 success, 1 runtime or health failure, 2 usage or resolve \
                        conflict.\n  \
@@ -70,7 +71,7 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub json: bool,
 
-    /// Preview changes without writing (`sync`, `pack pull`, `add-profile`, `remove-profile`, `skill rm`, `destroy` only)
+    /// Preview changes without writing (`sync`, `pack pull`, `pack rm`, `add-profile`, `remove-profile`, `skill rm`, `destroy` only)
     #[arg(long, global = true)]
     pub dry_run: bool,
 
@@ -106,6 +107,9 @@ pub enum Commands {
         /// Proceed when the agent skills directory already has entries (non-interactive)
         #[arg(long = "accept-existing-skills")]
         accept_existing_skills: bool,
+        /// Write user-level config at `~/.skm.toml` instead of `./.skm.toml`
+        #[arg(short = 'u', long)]
+        user: bool,
     },
     /// Create and manage profiles
     Profile {
@@ -252,6 +256,18 @@ pub enum Commands {
     },
     /// Read-only health report for the store, profiles, and skill links
     Doctor {
+        /// Use `~/.skm.toml` even when `./.skm.toml` exists
+        #[arg(short = 'u', long)]
+        user: bool,
+    },
+    /// Write a reproducible lockfile (`skm.lock`) with active skills and remote commits
+    #[command(
+        after_help = "Requires `./.skm.toml` unless --user. Pass `--output -` to write TOML to stdout."
+    )]
+    Freeze {
+        /// Output lockfile path (default: `skm.lock`; `-` for stdout)
+        #[arg(short = 'o', long, default_value = freeze::DEFAULT_LOCKFILE)]
+        output: PathBuf,
         /// Use `~/.skm.toml` even when `./.skm.toml` exists
         #[arg(short = 'u', long)]
         user: bool,

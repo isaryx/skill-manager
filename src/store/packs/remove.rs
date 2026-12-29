@@ -16,12 +16,42 @@ use crate::store::remote::paths::safe_checkout_path;
 use crate::store::skills::{read_disabled_ids, write_disabled_ids};
 use crate::store::StorePaths;
 
-pub fn remove_pack(store: &StorePaths, name: &str, force: bool) -> Result<Vec<String>, SkmError> {
+pub fn remove_pack(
+    store: &StorePaths,
+    name: &str,
+    force: bool,
+    dry_run: bool,
+) -> Result<Vec<String>, SkmError> {
     store.ensure_initialized()?;
     crate::util::validate_store_entry_name(name)?;
     let pack = read_pack(store, name)?;
 
     let refs = profiles_referencing_pack_prefix(store, name)?;
+    if dry_run {
+        let kind = if pack.is_remote() { "remote" } else { "local" };
+        let skill_ids = crate::store::packs::registry::collect_pack_skill_ids(store, &pack)?;
+        progress::step(format!(
+            "(dry-run) would remove {kind} pack `{name}` ({} skill(s))",
+            skill_ids.len()
+        ));
+        if pack.is_remote() {
+            let checkout = safe_checkout_path(store, &pack)?;
+            progress::step(format!(
+                "(dry-run) would delete checkout: {}",
+                progress::display_path(&checkout)
+            ));
+        }
+        if refs.is_empty() {
+            progress::step("(dry-run) no profiles reference this pack");
+        } else {
+            progress::step(format!(
+                "(dry-run) profiles referencing this pack: {}",
+                refs.join(", ")
+            ));
+        }
+        return Ok(Vec::new());
+    }
+
     if !refs.is_empty() && !force {
         let profiles = refs.join(", ");
         return Err(SkmError::PackReferencedByProfiles {

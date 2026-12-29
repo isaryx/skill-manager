@@ -22,6 +22,7 @@ const PROJECT_COMMANDS: &[&str] = &[
     "add-agent",
     "remove-agent",
     "destroy",
+    "freeze",
 ];
 
 const STORE_COMMANDS: &[&str] = &["pack", "profile", "skill", "ls", "scan", "search", "doctor"];

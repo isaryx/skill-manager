@@ -213,3 +213,35 @@ fn pack_rm_force_removes_local_pack_and_profile_refs() {
     let profile = fs::read_to_string(store.path().join(".skm/profiles/work.toml")).unwrap();
     assert!(!profile.contains("tools/solo"));
 }
+
+#[test]
+fn pack_rm_dry_run_leaves_pack_intact() {
+    let home = TempDir::new().unwrap();
+    let store = TempDir::new().unwrap();
+    let src = TempDir::new().unwrap();
+    write_skill(&src.path().join("solo"), "solo");
+
+    init_project(home.path(), store.path());
+    with_env(home.path(), store.path())
+        .args([
+            "pack",
+            "import",
+            src.path().join("solo").to_str().unwrap(),
+            "--copy",
+            "--pack",
+            "tools",
+        ])
+        .assert()
+        .success();
+
+    with_env(home.path(), store.path())
+        .args(["pack", "rm", "tools", "--dry-run"])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains(
+            "(dry-run) would remove local pack `tools`",
+        ));
+
+    assert!(store.path().join("tools").exists());
+    assert!(store.path().join(".skm/packs/tools.toml").exists());
+}

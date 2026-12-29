@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0](https://github.com/isaryx/skill-manager/releases/tag/v0.9.0) - 2026-12-29
+
+### Added
+
+- **`skm init --user`** — initializes user-level `~/.skm.toml` and validates user-level agent skills directories.
+- **`skm freeze`** — writes a reproducible `skm.lock` (or stdout with `--output -`) capturing target agents, active profiles, resolved skill IDs, and remote pack URLs, pins, commits, and `skills_root`.
+- **`skm pack rm --dry-run`** — previews pack removal (skill count, checkout path, referencing profiles) without modifying disk.
+- **Cross-device `pack import --move` (`EXDEV`)** — falls back to copy + delete when `fs::rename` crosses filesystems.
+- **TOML version validation** — rejects unsupported `version` values in `SetupFile`, `AppConfig`, `PackRegistration`, and `DisabledSkillsFile`.
+
+### Changed (breaking)
+
+- **`skm search --json`** — wrapped results in an object envelope (`{ "results": [...] }`) for consistency with `ls`, `pack ls`, `status`, and `doctor`.
+- **Exit codes aligned by error class** — `*NotFound` variants (including `PackNotFound`) exit `1`; validation/usage/reference-conflict errors (`InvalidSetup`, `InvalidAppConfig`, `InvalidProfile`, `ActiveProfileRemoval`, `ExtendedProfileRemoval`, `PackReferencedByProfiles`) exit `2`.
+- **`skm pack add` duplicate URLs** — conflicting `--pack` or `--pin` flags on an already-registered remote URL now fail (exit `2`) instead of being silently ignored.
+- **Agent commands stderr consistency** — `use-agents`, `add-agent`, and `remove-agent` now report `target agents:` on stderr via `progress::step`.
+
+### Changed
+
+- **Scoped remote sync metadata** — `sync` now calls `record_active_remote_skill_syncs`, updating per-skill remote sync metadata only for remote packs referenced by active placements.
+- **SQLite index schema** — dropped unused `skills.kind` and `skills.sha` columns from `src/db/schema.sql` and queries (remains compatible with existing `index.db` tables).
+- **Module boundaries & CI** — moved `PackJson` into `src/cli/output.rs`, moved `pack add` stdout printing out of `store/remote/register.rs` into `cli/pack.rs`, reused `resolve_link_target` in `doctor/checks.rs`, ran `verify-tag` once in `release.yml`, and added a `resolve_latest_github_release` drift check in `ci.yml`.
+
 ## [0.8.0](https://github.com/isaryx/skill-manager/releases/tag/v0.8.0) - 2026-12-29
 
 ### Security

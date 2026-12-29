@@ -34,10 +34,10 @@ fn root_help_documents_workflow_and_automation() {
             .and(predicate::str::contains("SKM_STORE"))
             .and(predicate::str::contains("Exit codes"))
             .and(predicate::str::contains(
-                "`sync`, `pack pull`, `add-profile`, `remove-profile`, `skill rm`, `destroy` only",
+                "`sync`, `pack pull`, `pack rm`, `add-profile`, `remove-profile`, `skill rm`, `destroy` only",
             ))
             .and(predicate::str::contains(
-                "--dry-run works with `sync`, `pack pull`, `add-profile`, `remove-profile`, `skill rm`, and `destroy`",
+                "--dry-run works with `sync`, `pack pull`, `pack rm`, `add-profile`, `remove-profile`, `skill rm`, and `destroy`",
             ))
             .and(predicate::str::contains(
                 "https://github.com/isaryx/skill-manager",

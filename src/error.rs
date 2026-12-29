@@ -213,10 +213,14 @@ impl SkmError {
             | SkmError::ResolveConflict(_)
             | SkmError::InvalidProfileName(_)
             | SkmError::InvalidSkillId(_)
+            | SkmError::InvalidSetup { .. }
+            | SkmError::InvalidAppConfig { .. }
+            | SkmError::InvalidProfile { .. }
             | SkmError::RepoAlreadyRegistered(_)
             | SkmError::RepoUrlAlreadyRegistered { .. }
-            | SkmError::PackNotFound(_)
             | SkmError::PackReferencedByProfiles { .. }
+            | SkmError::ActiveProfileRemoval(_)
+            | SkmError::ExtendedProfileRemoval { .. }
             | SkmError::SelfExtend(_)
             | SkmError::DuplicateExtend(_)
             | SkmError::ExtendCycle(_)

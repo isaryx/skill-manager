@@ -46,6 +46,9 @@ jobs:
           fi
           shellcheck -P scripts -x scripts/install.sh scripts/check-update.sh scripts/lib/github-release.sh
           bash -n scripts/install.sh scripts/check-update.sh scripts/lib/github-release.sh
+          diff -u \
+            <(sed -n '/^resolve_latest_github_release() {/,/^}/p' scripts/lib/github-release.sh) \
+            <(sed -n '/^resolve_latest_github_release() {/,/^}/p' scripts/install.sh)
           version=$(awk -F\" '/^version = / { print $2; exit }' Cargo.toml)
           bash scripts/install.sh --dry-run --version "$version"
           (cd /tmp && bash -s -- --dry-run --version "$version" < "${GITHUB_WORKSPACE}/scripts/install.sh")

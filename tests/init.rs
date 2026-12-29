@@ -245,7 +245,7 @@ fn add_agent_appends_to_setup_file() {
         .args(["add-agent", "cursor"])
         .assert()
         .success()
-        .stdout(predicate::str::contains(
+        .stderr(predicate::str::contains(
             "target agents: claude-code, cursor",
         ));
 
@@ -715,7 +715,7 @@ fn setup_agents_adds_an_agent_and_syncs_into_its_directory() {
         .args(["add-agent", "cursor"])
         .assert()
         .success()
-        .stdout(predicate::str::contains(
+        .stderr(predicate::str::contains(
             "target agents: claude-code, cursor",
         ));
 
@@ -804,4 +804,68 @@ fn remove_agent_errors_when_removing_the_last_agent() {
 
     let content = fs::read_to_string(home.path().join(".skm.toml")).unwrap();
     assert!(content.contains("claude-code"));
+}
+
+#[test]
+fn init_user_writes_home_skm_toml_without_touching_project() {
+    let home = TempDir::new().unwrap();
+    let project = TempDir::new().unwrap();
+    let store = TempDir::new().unwrap();
+
+    with_env(home.path(), store.path())
+        .current_dir(project.path())
+        .args(["init", "--user", "--agent", "claude-code"])
+        .assert()
+        .success();
+
+    assert!(home.path().join(".skm.toml").is_file());
+    assert!(!project.path().join(".skm.toml").exists());
+}
+
+#[test]
+fn freeze_writes_lockfile_and_supports_stdout() {
+    let home = TempDir::new().unwrap();
+    let project = TempDir::new().unwrap();
+    let store = TempDir::new().unwrap();
+
+    with_env(home.path(), store.path())
+        .current_dir(project.path())
+        .args(["init", "--agent", "claude-code"])
+        .assert()
+        .success();
+
+    let skill_dir = store.path().join("alpha");
+    fs::create_dir_all(&skill_dir).unwrap();
+    fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: alpha\ndescription: Alpha skill.\n---\n",
+    )
+    .unwrap();
+    write_profile(store.path(), "work", &["alpha"]);
+
+    with_env(home.path(), store.path())
+        .current_dir(project.path())
+        .args(["add-profile", "work"])
+        .assert()
+        .success();
+
+    with_env(home.path(), store.path())
+        .current_dir(project.path())
+        .args(["freeze"])
+        .assert()
+        .success();
+
+    let lock = fs::read_to_string(project.path().join("skm.lock")).unwrap();
+    assert!(lock.contains("version = 1"));
+    assert!(lock.contains("claude-code"));
+    assert!(lock.contains("work"));
+    assert!(lock.contains("alpha"));
+
+    with_env(home.path(), store.path())
+        .current_dir(project.path())
+        .args(["freeze", "--output", "-"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("version = 1"))
+        .stdout(predicate::str::contains("alpha"));
 }

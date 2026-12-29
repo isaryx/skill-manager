@@ -1,7 +1,7 @@
 use std::env;
 use std::path::Path;
 
-use crate::cli::output::write_json;
+use crate::cli::output::{write_json, PackJson};
 use crate::config::PackRegistration;
 use crate::error::SkmError;
 use crate::progress;
@@ -37,7 +37,10 @@ pub fn run_pack_add(
         "registering remote pack `{}`",
         crate::store::remote::url::redact_url_userinfo(&ref_str)
     ));
-    register_repo(store, &ref_str, pack, strict, pin)?;
+    let ids = register_repo(store, &ref_str, pack, strict, pin)?;
+    for id in ids {
+        println!("{id}");
+    }
     Ok(())
 }
 
@@ -241,9 +244,17 @@ pub fn run_pack_rename(store: &StorePaths, old_name: &str, new_name: &str) -> Re
     Ok(())
 }
 
-pub fn run_pack_rm(store: &StorePaths, name: &str, force: bool) -> Result<(), SkmError> {
+pub fn run_pack_rm(
+    store: &StorePaths,
+    name: &str,
+    force: bool,
+    dry_run: bool,
+) -> Result<(), SkmError> {
     validate_store_entry_name(name)?;
-    let updated_profiles = remove_pack(store, name, force)?;
+    let updated_profiles = remove_pack(store, name, force, dry_run)?;
+    if dry_run {
+        return Ok(());
+    }
     let cwd = env::current_dir()?;
     for profile_name in &updated_profiles {
         clear_active_profile_if_empty(&cwd, store, profile_name)?;
@@ -267,22 +278,4 @@ fn pack_source(pack: &PackRegistration) -> String {
         Some(url) => crate::store::remote::url::redact_url_userinfo(url),
         None => pack.source_path.as_deref().unwrap_or("-").to_string(),
     }
-}
-
-#[derive(serde::Serialize)]
-struct PackJson {
-    name: String,
-    kind: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    url: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    source_path: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    commit: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    skills_root: Option<String>,
-    skill_count: usize,
-    updated_at: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pin: Option<String>,
 }

@@ -75,7 +75,7 @@ pub fn add_skill(
         }
         TransferMode::Move => {
             ensure_no_symlinks(source)?;
-            fs::rename(source, &dest)?;
+            move_dir_with_exdev_fallback(source, &dest)?;
         }
     }
 
@@ -103,7 +103,7 @@ pub fn add_skill(
                 let _ = fs::remove_dir_all(&dest);
             }
             TransferMode::Move => {
-                let _ = fs::rename(&dest, source);
+                let _ = move_dir_with_exdev_fallback(&dest, source);
             }
         }
         return Err(err);
@@ -154,7 +154,7 @@ pub fn add_skill_tree(
         }
         TransferMode::Move => {
             ensure_no_symlinks(source)?;
-            fs::rename(source, &dest)?;
+            move_dir_with_exdev_fallback(source, &dest)?;
         }
     }
 
@@ -346,6 +346,22 @@ pub fn remove_skill(store: &StorePaths, plan: &SkillRemoval) -> Result<(), SkmEr
 
     rebuild_from_store(store)?;
     Ok(())
+}
+
+fn move_dir_with_exdev_fallback(from: &Path, to: &Path) -> Result<(), SkmError> {
+    match fs::rename(from, to) {
+        Ok(()) => Ok(()),
+        #[cfg(unix)]
+        Err(err) if err.raw_os_error() == Some(18) => {
+            if let Err(copy_err) = copy_dir_all(from, to) {
+                let _ = fs::remove_dir_all(to);
+                return Err(copy_err);
+            }
+            fs::remove_dir_all(from)?;
+            Ok(())
+        }
+        Err(err) => Err(SkmError::Io(err)),
+    }
 }
 
 fn prune_empty_parents(store_root: &Path, removed: &Path) {

@@ -67,7 +67,11 @@ bash scripts/check-update.sh --json --current <version> --latest <version>
 
 ## Before opening a PR or releasing
 
-Follow `docs/DEPLOY.md` (**branch → PR → pass PR Checks → merge to `master` → tag `vX.Y.Z`**). Run:
+**Mandatory flow** (details in `docs/DEPLOY.md`): **branch → PR → wait for `PR Checks` to pass → merge to `master` → tag `vX.Y.Z`**.
+
+- Never commit or push directly to `master`.
+- Never create or push a release tag (`vX.Y.Z`) until the release PR has passed **PR Checks** on GitHub and been merged into `master` (`release.yml` relies on this flow rather than re-running tests).
+- Before opening a PR or releasing, run:
 
 ```bash
 cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked

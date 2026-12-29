@@ -9,26 +9,37 @@
 
 ---
 
-## Release checklist
+## Release flow (mandatory)
 
-1. **Bump version consistently** across:
+**branch → PR → wait for `PR Checks` → merge to `master` → tag `vX.Y.Z`**
+
+> Do **not** commit or push directly to `master`, and do **not** tag a release before the PR has passed **PR Checks** and been merged into `master`. `release.yml` does not re-run the test suite — it trusts that **PR Checks** already passed on the merged PR.
+
+1. **Create a branch** from `master`:
+   ```bash
+   git checkout master
+   git pull --ff-only origin master
+   git checkout -b release/v<X.Y.Z>
+   ```
+2. **Bump version consistently** across:
    - `Cargo.toml` (refresh `Cargo.lock` with `cargo check`)
    - `README.md` (pinned `install.sh` examples)
    - `docs/SPEC.md` and `docs/DESIGN.md` (header version + roadmap row)
    - `CHANGELOG.md` — add a dated entry matching `^## \[X\.Y\.Z\].* - YYYY-MM-DD$` (linked or plain Keep a Changelog header)
-2. **Regenerate completions** if CLI flags or subcommands changed:
+3. **Regenerate completions** if CLI flags or subcommands changed:
    ```bash
    cargo run --locked --example generate-completions
    ```
-3. **Verify locally** before merging:
+4. **Verify locally** before pushing the branch:
    ```bash
    cargo fmt --check
    cargo clippy --locked --all-targets -- -D warnings
    cargo test --locked
    bash -n scripts/install.sh scripts/check-update.sh scripts/lib/github-release.sh
    ```
-4. **Merge to `master`** and wait for **PR Checks** to pass.
-5. **Tag and push:**
+5. **Open a PR targeting `master` and wait for `PR Checks` to pass** (`verify (ubuntu-latest)`, `verify (macos-latest)`, `audit`). Do not merge or tag while checks are pending or failing.
+6. **Merge the PR into `master`.**
+7. **Tag and push only after merge:**
    ```bash
    git checkout master
    git pull --ff-only origin master

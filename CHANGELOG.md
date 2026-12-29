@@ -29,8 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Scoped remote sync metadata** — `sync` now calls `record_active_remote_skill_syncs`, updating per-skill remote sync metadata only for remote packs referenced by active placements.
 - **SQLite index schema** — dropped unused `skills.kind` and `skills.sha` columns from `src/db/schema.sql` and queries (remains compatible with existing `index.db` tables).
 - **Module boundaries & CI** — moved `PackJson` into `src/cli/output.rs`, moved `pack add` stdout printing out of `store/remote/register.rs` into `cli/pack.rs`, reused `resolve_link_target` in `doctor/checks.rs`, ran `verify-tag` once in `release.yml`, and added a `resolve_latest_github_release` drift check in `ci.yml`.
-
-## [0.8.0](https://github.com/isaryx/skill-manager/releases/tag/v0.8.0) - 2026-12-29
+- **Dependencies** — replaced `serde_yaml` (`0.9`) with `serde-saphyr` (`3`), replaced `chrono` with `jiff` (`0.2`), bumped `rusqlite` (`0.40` → `0.41`), removed unused `assert_fs` dev-dependency and redundant `package.homepage`, and refreshed transitive crates in `Cargo.lock` (`rustls`, `rustls-webpki`, `webpki-roots`, `rustix`, `serde_json`, `url`, `libsqlite3-sys`).
+- **Read-only inspection** — `skm doctor`, `skm search`, and `validate_initialized_store` open `index.db` read-only (`open_index_readonly` with 5s `busy_timeout`) and no longer recreate a missing `index.db`; `search` skips profile flattening when no rows match.
+- **Performance & cleanup** — cached `git_available()` via `OnceLock`, eliminated duplicate `read_skill_meta` reads in remote sync, skipped `.git` and tracked symlink canonical targets in skill discovery, cached bundle meta in `rebuild_from_store`, shared pre-discovered `skill_ids` / `disabled` across `refresh_store_index` and `doctor`, reused `collect_repo_library_links` in `check_remotes`, stopped mutating global `RUST_LOG` in `init_logging`, deduplicated `set_repo_pin`/`clear_repo_pin` and `move_meta_with_alias`, removed unused helpers and duplicate `serde_json` dev-dependency.
+- **Tests** — added shared `src/test_support.rs` env guard lock, isolated command/git test helpers (reused `common::git` in `tests/remote.rs`), `#[cfg(unix)]` guards on symlink tests, tightened JSON/behavior assertions, and regression coverage across unit and integration tests.
 
 ### Security
 
@@ -39,13 +41,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Atomic file writes & terminal sanitization** — hardened `atomic_write` (unique temp file, `sync_all`, permission preservation, cleanup on error), `.https_only(true)` for `ureq` requests in `pack browse`, and control-character sanitization via `progress::sanitize_text` across human CLI/error/doctor output.
 - **Install & update scripts** — inlined `resolve_latest_github_release` in `scripts/install.sh` (fixes piped `curl | bash` under `set -euo pipefail`), enforced `--proto '=https' --tlsv1.2`, validated redirects/version/checksum/non-symlink binary, scoped tarball extraction, strict SemVer prerelease comparison, and full control-character JSON escaping in `scripts/check-update.sh`.
 - **CI workflows** — restricted default `permissions: contents: read` in `ci.yml` and `release.yml`, added `macos-latest` matrix, `--locked --all-targets` clippy, completions drift & `#compdef skm` check, piped install dry-run check, tag-vs-`Cargo.toml` check, and tag-gated release publishing with `contents: write`.
-
-### Changed
-
-- **Dependencies** — replaced `serde_yaml` (`0.9`) with `serde-saphyr` (`3`), replaced `chrono` with `jiff` (`0.2`), bumped `rusqlite` (`0.40` → `0.41`), removed unused `assert_fs` dev-dependency and redundant `package.homepage`, and refreshed transitive crates in `Cargo.lock` (`rustls`, `rustls-webpki`, `webpki-roots`, `rustix`, `serde_json`, `url`, `libsqlite3-sys`).
-- **Read-only inspection** — `skm doctor`, `skm search`, and `validate_initialized_store` open `index.db` read-only (`open_index_readonly` with 5s `busy_timeout`) and no longer recreate a missing `index.db`; `search` skips profile flattening when no rows match.
-- **Performance & cleanup** — cached `git_available()` via `OnceLock`, eliminated duplicate `read_skill_meta` reads in remote sync, skipped `.git` and tracked symlink canonical targets in skill discovery, cached bundle meta in `rebuild_from_store`, shared pre-discovered `skill_ids` / `disabled` across `refresh_store_index` and `doctor`, reused `collect_repo_library_links` in `check_remotes`, stopped mutating global `RUST_LOG` in `init_logging`, deduplicated `set_repo_pin`/`clear_repo_pin` and `move_meta_with_alias`, removed unused helpers and duplicate `serde_json` dev-dependency.
-- **Tests** — added shared `src/test_support.rs` env guard lock, isolated command/git test helpers (reused `common::git` in `tests/remote.rs`), `#[cfg(unix)]` guards on symlink tests, tightened JSON/behavior assertions, and regression coverage across unit and integration tests.
 
 ### Fixed
 
@@ -57,7 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Skill spec & `sync --dry-run`** — `check_skill_specs` no longer hard-fails on name/directory mismatch when `strict == false` and parses `SKILL.md` once on renamed imports; `sync --dry-run` exclude preview matches real containment checks; handled bare `SKILL.md`, CRLF, UTF-8 BOM, full-line `---`, char-count limits, and digit-leading names; fixed `hash_directory` to skip `.git/`, propagate walk errors, and stream length-delimited input.
 - **Remote URLs, `pack show`, and `skills.sh`** — fixed `github_owner_repo` for userinfo/`ssh://`, `name_from_url` query/fragment stripping, and uppercase schemes in `normalize_url`; cleaned stale bundle meta when a remote has no skills root; expanded & sanitized `pack show` (`pin`, `skills_root`, `last_pull_error`, `updated_at`); fixed `format_installs`, shared `ureq::Agent`, preserved API fallback errors, and fixed missing-`</a>` scoping in `skills_sh`.
 - **Linked worktrees, doctor hints, CLI, and TUI** — keyed worktree exclude blocks (`# BEGIN skm-managed:<name>`), shell-quoted paths in `link.tracked` hints, kept `destroy` quiet when `active` is empty, preserved `pack ls` JSON compactness and UTF-8-safe commit truncation, checked stdin+stderr TTY for `pack browse`, and improved TUI styling/error propagation/filtering.
-- **Docs** — updated `README.md`, `docs/SPEC.md`, `docs/DESIGN.md`, and `guides/cli-guidelines.md` to match `0.8.0` (including missing doctor codes, `destroy`/`skill validate` behavior, linked-worktree keyed blocks, `pack add`/`pull` behavior, `select_command_setup` callers, and self-contained installer note).
+- **Docs** — updated `README.md`, `docs/SPEC.md`, `docs/DESIGN.md`, and `guides/cli-guidelines.md` to match `0.9.0` (including missing doctor codes, `destroy`/`skill validate` behavior, linked-worktree keyed blocks, `pack add`/`pull` behavior, `select_command_setup` callers, and self-contained installer note).
 
 ## [0.7.3](https://github.com/isaryx/skill-manager/releases/tag/v0.7.3) - 2026-12-10
 

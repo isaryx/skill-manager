@@ -43,8 +43,8 @@ jobs:
           if [[ "${RUNNER_OS}" == "Linux" ]]; then
             sudo apt-get update
             sudo apt-get install -y shellcheck
+            shellcheck -P scripts -x scripts/install.sh scripts/check-update.sh scripts/lib/github-release.sh
           fi
-          shellcheck -P scripts -x scripts/install.sh scripts/check-update.sh scripts/lib/github-release.sh
           bash -n scripts/install.sh scripts/check-update.sh scripts/lib/github-release.sh
           diff -u \
             <(sed -n '/^resolve_latest_github_release() {/,/^}/p' scripts/lib/github-release.sh) \

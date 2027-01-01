@@ -2,8 +2,12 @@ name: PR Checks
 
 on:
   pull_request:
-  push:
-    branches: [master, main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "LICENSE"
+      - ".editorconfig"
 
 permissions:
   contents: read
@@ -17,6 +21,7 @@ env:
 
 jobs:
   verify:
+    if: github.event.pull_request.draft == false
     name: verify (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -71,6 +76,7 @@ jobs:
           bash scripts/check-update.sh --current 99.0.0 --latest "$version"
 
   audit:
+    if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

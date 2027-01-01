@@ -4,7 +4,7 @@
 
 | Workflow | Trigger | Behavior |
 |----------|---------|----------|
-| `.github/workflows/pr-checks.yml` | PR or push to `master` / `main` | Runs `clippy --locked`, `test --locked`, `bash -n`, `install.sh` / `check-update.sh` checks, `resolve_latest_github_release` parity diff, and `rustsec/audit-check`; `ubuntu-latest` also runs `fmt --check`, completions drift (`_skm`), and `shellcheck` |
+| `.github/workflows/pr-checks.yml` | PR (non-docs) | Runs `clippy --locked`, `test --locked`, `bash -n`, `install.sh` / `check-update.sh` checks, `resolve_latest_github_release` parity diff, and `rustsec/audit-check`; `ubuntu-latest` also runs `fmt --check`, completions drift (`_skm`), and `shellcheck` |
 | `.github/workflows/release.yml` | Tag `v*` or `workflow_dispatch` | On `v*` tags, `verify-tag` validates SemVer tag, `origin/master` ancestry, `Cargo.toml` version, and dated `CHANGELOG.md` entry; builds 4 targets with `--release --locked` and smoke-tests native binaries; publishes tarballs + `SHA256SUMS` (tags only — `workflow_dispatch` uploads artifacts without releasing) |
 
 ---
@@ -37,7 +37,7 @@
    cargo test --locked
    bash -n scripts/install.sh scripts/check-update.sh scripts/lib/github-release.sh
    ```
-5. **Open a PR targeting `master` and wait for `PR Checks` to pass** (`verify (ubuntu-latest)`, `verify (macos-latest)`, `audit`). Do not merge or tag while checks are pending or failing. Poll at 60-second intervals (macOS runners can queue for several minutes):
+5. **Open a PR targeting `master` and wait for `PR Checks` to pass** (`verify (ubuntu-latest)`, `verify (macos-latest)`, `audit`). Draft PRs skip CI until marked **Ready for review**. Do not merge or tag while checks are pending or failing. Poll at 60-second intervals (macOS runners can queue for several minutes):
    ```bash
    gh pr checks <pr-number> --watch --interval 60
    ```
